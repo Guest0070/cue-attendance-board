@@ -3,6 +3,8 @@
 A Chrome extension for CHRIST University students. It pulls your live attendance from
 [CUE](https://cue.christuniversity.in) while you're signed in, and gives you a full bunk planner on top.
 
+**Website:** https://guest0070.github.io/cue-attendance-board/
+
 ## What it does
 
 - **Live numbers.** Whenever a CUE tab is open and signed in, the extension asks CUE's own
@@ -18,6 +20,14 @@ A Chrome extension for CHRIST University students. It pulls your live attendance
   - Profiles: several registers (yours, a friend's); the one linked to CUE takes the live numbers.
   - Backup and restore.
 
+## Website
+
+The same board runs as a website. Without the extension it works as a planner you update by hand.
+With the extension installed in the same browser, it shows your live CUE numbers and its Refresh
+button fetches fresh ones. The extension passes data to the page inside your browser; nothing is
+sent to GitHub or anywhere else.
+
+<a id="install"></a>
 ## Install
 
 1. Download this repo (Code → Download ZIP) and unzip it.
@@ -44,5 +54,8 @@ Works in Chrome, Edge and Brave.
 | `popup.html/js` | The toolbar popup |
 | `board.html/js` | The full planner |
 | `refresh.js` | Shared "refresh from CUE" helper |
+| `background.js` | Lets the website's Refresh button reach CUE |
+| `site-bridge.js` | Hands live numbers to the website, only on its own address |
+| `docs/` | The website (GitHub Pages). `docs/board.js` is a copy of `board.js`; keep them the same |
 
 Not affiliated with CHRIST University.

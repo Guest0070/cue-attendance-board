@@ -1,4 +1,31 @@
 {
+// Runs both inside the extension and as the website on GitHub Pages.
+const EXT=location.protocol==='chrome-extension:';
+const REPO='https://github.com/Guest0070/cue-attendance-board';
+const LKEYS=['attendance','cueSync','status'];
+const hasBridge=()=>EXT||document.documentElement.dataset.cueExt==='1';
+const Store={
+  load(cb){
+    if(EXT)return chrome.storage.local.get(['board',...LKEYS],cb);
+    let d={};try{d.board=JSON.parse(localStorage.getItem('cue-board')||'null')}catch(e){}
+    cb(d);
+  },
+  saveBoard(b){if(EXT)chrome.storage.local.set({board:b});else try{localStorage.setItem('cue-board',JSON.stringify(b))}catch(e){}},
+  onLive(fn){
+    if(EXT)return chrome.storage.onChanged.addListener((ch,area)=>{if(area!=='local')return;const o={};let hit=0;for(const k of LKEYS)if(ch[k]){o[k]=ch[k].newValue;hit=1}if(hit)fn(o)});
+    // the extension's bridge script posts live numbers into this page
+    window.addEventListener('message',e=>{if(e.source===window&&e.data&&e.data.__cueLive===1)fn(e.data.data||{})});
+    window.postMessage({__cueCmd:'get'},location.origin);
+  },
+  refresh(){
+    if(EXT)return cueRefresh();
+    if(!hasBridge())return Promise.resolve('Live numbers need the CUE Attendance Board extension in this browser. Install it from GitHub (link at the top).');
+    return new Promise(res=>{const id=String(Math.random());
+      const h=e=>{if(e.source===window&&e.data&&e.data.__cueReply===id){removeEventListener('message',h);res(e.data.msg)}};
+      addEventListener('message',h);window.postMessage({__cueCmd:'refresh',id},location.origin);
+      setTimeout(()=>{removeEventListener('message',h);res('Asked the extension for fresh numbers.')},5000)});
+  }
+};
 const UK='att-board-ui';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -63,13 +90,14 @@ const cls=(v,x)=>!isFinite(v)?'':v<x-1e-9?'red':v<x+0.02?'amb':'ok';
 
 function save(re=true){
   S.savedAt=Date.now();
-  chrome.storage.local.set({board:S});
+  Store.saveBoard(S);
   if(re)render();else drawSync();
 }
 const agoT=t=>{const s=Math.round((Date.now()-t)/1000);return s<60?'just now':s<3600?Math.round(s/60)+' min ago':s<86400?Math.round(s/3600)+' h ago':new Date(t).toLocaleString()};
 function drawSync(){
   const p=C(),L=LIVE;let t;
-  if(!p.cue)t='This profile is updated by hand · <button class="sm" data-act="linkcue">Link to CUE</button>';
+  if(!hasBridge())t='Numbers here are kept by hand. For live numbers from CUE, <a href="'+REPO+'#install" style="color:var(--red);font-weight:700">install the extension</a> in this browser.';
+  else if(!p.cue)t='This profile is updated by hand · <button class="sm" data-act="linkcue">Link to CUE</button>';
   else if(L.status&&Date.now()-L.status.at<120000&&L.status.state==='refreshing')t='Fetching from CUE…';
   else if(L.status&&Date.now()-L.status.at<120000&&L.status.state==='error')t='<span class="red">'+esc(/signed-out/.test(L.status.msg)?'CUE signed you out. Sign in again, then refresh.':'CUE didn’t answer. It may be down for maintenance.')+'</span> <button class="sm" data-act="live">Refresh</button>';
   else if(L.attendance)t='Live from CUE · fetched '+esc(agoT(L.attendance.at))+(L.cueSync?' · CUE synced '+esc(new Date(L.cueSync).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})):'')+' <button class="sm" data-act="live">Refresh</button>';
@@ -260,7 +288,7 @@ document.addEventListener('click',e=>{
   const a=b.dataset.act,i=+b.dataset.i,id=b.dataset.id;
   if(a!=='sdel'&&a!=='pdel')ARM='';
   if(a==='tgt'){p.target=+b.dataset.v;save()}
-  else if(a==='live'){cueRefresh().then(m=>{MSG=m;render()})}
+  else if(a==='live'){Store.refresh().then(m=>{MSG=m;render()})}
   else if(a==='linkcue'){const q=S.profiles.find(x=>x.id===(id||p.id));if(!q)return;S.profiles.forEach(x=>x.cue=false);q.cue=true;q.liveAt=0;applyLive();MSG=q.name+' is now linked to CUE.';save()}
   else if(a==='pq'){if(b.dataset.v==='end')projDate=p.end;else{const d=new Date();d.setDate(d.getDate()+7);projDate=ymd(d)}render()}
   else if(a==='call'){const d=DAYS.find(d=>d.ds===calcDay);if(d)d.list.forEach(c=>calcSel.add(c.key));rBunk()}
@@ -312,17 +340,11 @@ document.addEventListener('change',e=>{
 });
 
 new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true});
-const LKEYS=['attendance','cueSync','status'];
-chrome.storage.local.get(['board',...LKEYS],d=>{
+Store.load(d=>{
   if(d.board&&d.board.v===2&&d.board.profiles?.length)S=d.board;
-  for(const k of LKEYS)LIVE[k]=d[k];
-  if(applyLive())chrome.storage.local.set({board:S});
+  for(const k of LKEYS)if(d[k]!==undefined)LIVE[k]=d[k];
+  if(applyLive())Store.saveBoard(S);
   render();
-});
-chrome.storage.onChanged.addListener((ch,area)=>{
-  if(area!=='local')return;let hit=false;
-  for(const k of LKEYS)if(ch[k]){LIVE[k]=ch[k].newValue;hit=true}
-  if(!hit)return;
-  if(applyLive()){chrome.storage.local.set({board:S});render()}else drawSync();
+  Store.onLive(o=>{Object.assign(LIVE,o);if(applyLive()){Store.saveBoard(S);render()}else drawSync()});
 });
 }
