@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CUE Attendance</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#666,#9b9b9b);--line:light-dark(#e4e4e4,#2a2a2a);--soft:light-dark(#f4f4f4,#181818);--red:light-dark(#e4002b,#ff3b5c);--amb:light-dark(#b25e00,#ffb347);--ok:light-dark(#0a7a3d,#43d17f)}
+*{box-sizing:border-box}
+body{margin:0;width:460px;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:14px 16px 10px;border-bottom:8px solid var(--ink)}
+h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.01em}
+h2{margin:16px 0 6px;font-size:15px;border-top:4px solid var(--ink);padding-top:8px}
+.wrap{padding:0 16px 16px}
+.lbl{color:var(--mut);font-size:12px}
+.big{font-size:64px;font-weight:800;line-height:.9;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.big small{font-size:.38em}
+.hero{display:flex;gap:16px;align-items:end;justify-content:space-between;margin-top:12px}
+.fact b{display:block;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;text-align:right}
+.fact span{font-size:12px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;vertical-align:top}
+th{font-weight:600;color:var(--mut);font-size:11px}th:first-child,td:first-child{text-align:left}
+td:first-child{max-width:170px}
+.red{color:var(--red)}.amb{color:var(--amb)}.ok{color:var(--ok)}
+button{font:inherit;font-weight:700;min-height:32px;padding:0 10px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg)}
+input{font:inherit;width:56px;min-height:32px;padding:2px 6px;border:1px solid var(--line);background:var(--soft);color:inherit;text-align:right;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
+dt{color:var(--mut);font-size:12px}dd{margin:0;overflow-wrap:anywhere}
+.empty{padding:14px;background:var(--soft);border-left:5px solid var(--red);margin-top:12px}
+.msg{font-weight:600;margin-top:8px;min-height:1em}
+details summary{cursor:pointer;font-weight:700;padding:6px 0}
+.pa{display:inline-block;min-width:18px;text-align:center;font-weight:800;font-size:11px;padding:1px 4px;margin-right:6px}.pa.P{background:var(--ok);color:var(--bg)}.pa.A{background:var(--red);color:#fff}
+.log{font:11px/1.4 ui-monospace,monospace;color:var(--mut);max-height:160px;overflow:auto}
+a{color:inherit}
+</style>
+</head>
+<body>
+<header>
+  <div class="row" style="justify-content:space-between"><h1>Attendance</h1>
+    <div class="row"><label class="lbl" for="tgt">Target %</label><input id="tgt" type="number" min="1" max="99"></div></div>
+  <div class="lbl" id="meta"></div>
+</header>
+<div class="wrap">
+  <div id="att"></div>
+  <div class="row" style="margin-top:12px">
+    <button class="pri" id="board">Open full board</button>
+    <button id="refresh">Refresh now</button>
+        <button id="copyJson">Copy JSON</button>
+  </div>
+  <div class="msg" id="msg"></div>
+  <div id="recent"></div>
+  <h2>Profile</h2>
+  <div id="prof"></div>
+  <details><summary>What the extension has seen</summary>
+    <p class="lbl" style="margin:0 0 6px">CUE requests seen recently. If something stops working, copy this list and send it over.</p>
+    <div class="log" id="log"></div>
+    <div class="row" style="margin-top:6px"><button id="copyLog">Copy list</button><button id="clear">Clear saved data</button></div>
+  </details>
+</div>
+<script src="refresh.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

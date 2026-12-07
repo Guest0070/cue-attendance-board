@@ -1,0 +1,48 @@
+# CUE Attendance Board
+
+A Chrome extension for CHRIST University students. It pulls your live attendance from
+[CUE](https://cue.christuniversity.in) while you're signed in, and gives you a full bunk planner on top.
+
+## What it does
+
+- **Live numbers.** Whenever a CUE tab is open and signed in, the extension asks CUE's own
+  attendance service for your current figures, per subject, with Theory and Practical kept separate.
+- **Popup.** Overall %, each subject, how many you can bunk in a row, how many you need to attend,
+  the latest marked classes, and your basic profile.
+- **Full board** (Open full board in the popup):
+  - Overview: overall and per-subject %, spare bunks to term end, the date you reach your target,
+    and where you'll be on any date.
+  - Can I bunk?: tick classes or a whole day and get a verdict.
+  - Planner: plan bunks class by class or day by day, with your % at the end of each day.
+  - Timetable: weekly timetable, extra classes, cancelled classes, holidays, third-Saturday rule, term end.
+  - Profiles: several registers (yours, a friend's); the one linked to CUE takes the live numbers.
+  - Backup and restore.
+
+## Install
+
+1. Download this repo (Code → Download ZIP) and unzip it.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the folder.
+4. Sign in to CUE (reload any CUE tab that was already open), then click the extension icon.
+
+Works in Chrome, Edge and Brave.
+
+## Privacy
+
+- You sign in to CUE yourself. The extension never sees your password.
+- Your sign-in token stays inside the CUE page; it is never saved or sent anywhere.
+- Attendance and board data live in the extension's storage on your computer only.
+- From your profile, only name, register number, class, programme, campus, university email
+  and mobile are copied.
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `inject.js` | Runs in the CUE page; passes on attendance responses and fetches fresh ones |
+| `content.js` | Saves attendance, daily log and basic profile to extension storage |
+| `popup.html/js` | The toolbar popup |
+| `board.html/js` | The full planner |
+| `refresh.js` | Shared "refresh from CUE" helper |
+
+Not affiliated with CHRIST University.
