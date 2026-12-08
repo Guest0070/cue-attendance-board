@@ -16,7 +16,7 @@ A Chrome extension for CHRIST University students. It pulls your live attendance
     and where you'll be on any date.
   - Can I bunk?: tick classes or a whole day and get a verdict.
   - Planner: plan bunks class by class or day by day, with your % at the end of each day.
-  - Timetable: weekly timetable, extra classes, cancelled classes, holidays, third-Saturday rule, term end.
+  - Timetable: import your timetable from an Excel or CSV file (with a preview and subject matching), or edit the weekly timetable by hand, extra classes, cancelled classes, holidays, third-Saturday rule, term end.
   - Profiles: several registers (yours, a friend's); the one linked to CUE takes the live numbers.
   - Backup and restore.
 
@@ -56,6 +56,19 @@ Works in Chrome, Edge and Brave.
 | `refresh.js` | Shared "refresh from CUE" helper |
 | `background.js` | Lets the website's Refresh button reach CUE |
 | `site-bridge.js` | Hands live numbers to the website, only on its own address |
-| `docs/` | The website (GitHub Pages). `docs/board.js` is a copy of `board.js`; keep them the same |
+| `ttimport.js` | Reads timetables from CSV and Excel files |
+| `xlsx.full.min.js` | [SheetJS](https://sheetjs.com) 0.18.5 (Apache-2.0), the Excel reader |
+| `docs/` | The website (GitHub Pages). `docs/board.js`, `docs/ttimport.js` and `docs/xlsx.full.min.js` are copies of the root files; keep them the same |
 
 Not affiliated with CHRIST University.
+
+## Timetable files
+
+Import from **Timetable → Import from Excel or CSV**. Any of these layouts works:
+
+- Days down the first column, times across the top row (`9:00-10:00`, `10 AM`, `Period 1 (9:00-10:00)`)
+- Times down the first column, days across the top row
+- A list with **Day**, **Time** (or Start, with an optional End) and **Subject** columns
+
+Lunch, Break, Free and empty cells are skipped; a two-hour cell counts as two classes. The board
+shows a preview and lets you match each name in the file to a subject before it replaces anything.

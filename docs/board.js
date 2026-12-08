@@ -114,7 +114,7 @@ function applyLive(){
     let s=p.subjects.find(x=>x.rname===rn&&nt(x.type)===nt(ty));
     if(!s){const c=p.subjects.filter(x=>x.rname===rn);if(c.length===1)s=c[0]}
     if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:true};p.subjects.push(s);added.push(s.short)}
-    s.att=r.att;s.cond=Math.max(r.cond,r.att);s.counted=true;s.live=true;seen.add(s.id);
+    s.att=r.att;s.cond=Math.max(r.cond,r.att);s.counted=true;s.live=true;if(r.code)s.code=r.code;seen.add(s.id);
   }
   // a row CUE no longer reports (an old hand-entered one) stays visible but stops counting
   for(const s of p.subjects)if(!seen.has(s.id)){if(s.counted)off.push(s.short);s.counted=false;s.live=false}
@@ -260,10 +260,70 @@ function parseReport(text,fname){
 }
 // ---------- timetable ----------
 function opts(sel,all){return (all?`<option value="ALL">All classes that day</option>`:'')+C().subjects.map(s=>`<option value="${esc(s.id)}" ${s.id===sel?'selected':''}>${esc(s.short)}</option>`).join('')}
+// ---------- timetable import ----------
+let IMP=null; // {items, layout, sheet, names:[{text, to}]}
+const nz=v=>String(v||'').toUpperCase().replace(/&/g,'AND').replace(/[^A-Z0-9]/g,'');
+const STOP=/^(THEORY|PRACTICAL|PRAC|LAB|AND|OF|IN|THE|FOR|CLASS|T|P)$/;
+const words=v=>String(v||'').toUpperCase().replace(/&/g,' ').split(/[^A-Z0-9]+/).filter(w=>w.length>1&&!STOP.test(w));
+function guessSubject(text){
+  const t=nz(text),prac=/PRAC|LAB/i.test(text),subs=C().subjects;
+  if(!t)return '';
+  const score=s=>{
+    let best=0;
+    for(const k of [s.id,s.short,s.rname,s.code]){const v=nz(k);if(!v)continue;
+      if(v===t)best=Math.max(best,3);else if(v.length>=3&&(t.includes(v)||v.includes(t)))best=Math.max(best,2)}
+    // word by word: "Corp Valuation" matches "Corporate Valuation"
+    if(best<2){const tw=words(text),cw=words((s.rname||'')+' '+(s.short||''));
+      if(tw.length&&tw.every(w=>cw.some(c=>c.startsWith(w)||w.startsWith(c))))best=Math.max(best,1.5)}
+    if(best&&(/PRAC/.test(nz(s.type))===prac))best+=0.5;
+    return best;
+  };
+  let top=null,ts=0;for(const s of subs){const v=score(s);if(v>ts){ts=v;top=s}}
+  return top?top.id:'__new';
+}
+async function importFile(f){
+  if(!f)return;
+  try{
+    const r=await TTImport.readFile(f);
+    if(r.error){MSG=r.error;IMP=null;render();return}
+    const names=[...new Set(r.items.map(x=>x.subj))].map(text=>({text,to:guessSubject(text)}));
+    IMP={...r,names,file:f.name};
+  }catch(e){MSG='Couldn’t read that file: '+(e.message||e);IMP=null}
+  render();
+}
+function impHTML(){
+  if(!IMP)return `<div class="card"><div class="row"><label class="lbl" for="ttfile" style="font-size:16px;color:var(--ink)"><b>Import from Excel or CSV</b></label>
+  <input type="file" id="ttfile" accept=".csv,.xlsx,.xls,.xlsm,.ods,text/csv"><button class="sm" data-act="tttpl">Download a template</button></div>
+  <p class="lbl" style="margin:8px 0 0">Days down the first column and times across the top (or the other way round), with subject names in the cells. A list with Day, Time and Subject columns works too. Lunch, Break and empty cells are skipped. You'll see a preview before anything changes.</p></div>`;
+  const P=C(),DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const by=[1,2,3,4,5,6,0].map(d=>[d,IMP.items.filter(x=>x.d===d).sort((a,b)=>hm(a.t)-hm(b.t))]).filter(([,l])=>l.length);
+  const map=Object.fromEntries(IMP.names.map(n=>[n.text,n.to]));
+  const label=x=>{const to=map[x.subj];return to==='__skip'?'<s>'+esc(x.subj)+'</s>':to==='__new'?esc(x.subj)+' <span class="lbl">(new)</span>':esc(nm(to))};
+  return `<div class="card" style="max-width:none"><p style="margin:0 0 6px"><b>Preview of ${esc(IMP.file)}</b>${IMP.sheet?` · sheet “${esc(IMP.sheet)}”`:''} · ${IMP.items.length} classes a week · read as ${esc(IMP.layout)}</p>
+  <h3 style="margin:14px 0 6px;font-size:16px">Match the subjects</h3>
+  <div class="scroll"><table><thead><tr><th>In your file</th><th style="text-align:left">On the board</th></tr></thead><tbody>${IMP.names.map((n,i)=>`<tr><td>${esc(n.text)}</td><td style="text-align:left"><select data-impmap="${i}" aria-label="Board subject for ${esc(n.text)}"><option value="__new" ${n.to==='__new'?'selected':''}>Add as a new subject</option><option value="__skip" ${n.to==='__skip'?'selected':''}>Leave out</option>${P.subjects.map(s=>`<option value="${esc(s.id)}" ${s.id===n.to?'selected':''}>${esc(s.short)}${s.type&&!/THEORY/i.test(s.type)?' ('+esc(s.type.toLowerCase())+')':''}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>
+  <h3 style="margin:14px 0 6px;font-size:16px">Week</h3>
+  <div class="ttg">${by.map(([d,l])=>`<div><h3>${DAYN[d]}</h3>${l.map(x=>`<div class="lbl" style="color:var(--ink)"><b class="num">${fT(x.t)}</b> ${label(x)}</div>`).join('')}</div>`).join('')}</div>
+  ${by.some(([d])=>d===0)?'<p class="lbl">Sunday classes are imported but Sunday counts as a holiday on the board.</p>':''}
+  <div class="row" style="margin-top:14px"><button class="pri" data-act="ttapply">Replace my timetable with this</button><button data-act="ttcancel">Cancel</button></div></div>`;
+}
+function applyImport(){
+  const P=C(),map={};
+  for(const n of IMP.names){
+    if(n.to==='__skip')continue;
+    if(n.to==='__new'){
+      const short=n.text.replace(/\b\w/g,c=>c.toUpperCase());
+      const s={id:'S'+uid(),short,rname:norm(n.text),type:/prac|lab/i.test(n.text)?'PRACTICAL':'THEORY',att:0,cond:0,counted:true};
+      P.subjects.push(s);map[n.text]=s.id;
+    }else map[n.text]=n.to;
+  }
+  P.tt=IMP.items.filter(x=>map[x.subj]).map(x=>({d:x.d,t:x.t,s:map[x.subj]}));
+  MSG=`Timetable replaced: ${P.tt.length} classes a week.`;IMP=null;save();
+}
 function rTT(){
   const p=C(),f0=p.subjects[0]?.id||'';
   const lst=(arr,f,del)=>arr.length?arr.map((o,i)=>`<div class="tr">${f(o)}<button class="sm" data-act="${del}" data-i="${i}" aria-label="Remove">✕</button></div>`).join(''):'<p class="lbl">None yet.</p>';
-  $('#main').innerHTML=`<h2>Weekly timetable</h2><p class="sub">Only classes that count toward attendance need to be here. Each row is a one-hour slot for ${esc(p.name)}.</p>
+  $('#main').innerHTML=`<h2>Weekly timetable</h2>${impHTML()}<div style="height:18px"></div><p class="sub">Only classes that count toward attendance need to be here. Each row is a one-hour slot for ${esc(p.name)}.</p>
   <div class="ttg">${[1,2,3,4,5,6].map(d=>`<div><h3>${DAYN[d]}</h3>${p.tt.map((e,i)=>({e,i})).filter(o=>+o.e.d===d).sort((a,b)=>hm(a.e.t)-hm(b.e.t)).map(({e,i})=>`<div class="tr"><input type="time" value="${esc(e.t)}" data-tt="${i}" data-f="t" aria-label="Start time"><select data-tt="${i}" data-f="s" aria-label="Subject">${opts(e.s)}</select><button class="sm" data-act="ttdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}<button class="sm" data-act="ttadd" data-d="${d}">+ Add class</button></div>`).join('')}</div>
   <h2>Extra classes</h2><p class="sub">Classes taken on top of the timetable. They count in every projection and can be planned as bunks.</p>
   <div class="lst">${lst(p.extras,o=>`<span>${esc(fD(o.date))}</span><span>${fT(o.t)}</span><span>${esc(nm(o.s))}</span><span>${+o.n||1} hr</span>`,'xdel')}</div>
@@ -297,6 +357,9 @@ document.addEventListener('click',e=>{
   const a=b.dataset.act,i=+b.dataset.i,id=b.dataset.id;
   if(a!=='sdel'&&a!=='pdel')ARM='';
   if(a==='tgt'){p.target=+b.dataset.v;save()}
+  else if(a==='tttpl'){const u=URL.createObjectURL(new Blob([TTImport.template],{type:'text/csv'}));const l=document.createElement('a');l.href=u;l.download='timetable-template.csv';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
+  else if(a==='ttapply'){if(IMP)applyImport()}
+  else if(a==='ttcancel'){IMP=null;render()}
   else if(a==='live'){Store.refresh().then(m=>{MSG=m;render()})}
   else if(a==='linkcue'){const q=S.profiles.find(x=>x.id===(id||p.id));if(!q)return;S.profiles.forEach(x=>x.cue=false);q.cue=true;q.liveAt=0;applyLive();MSG=q.name+' is now linked to CUE.';save()}
   else if(a==='pq'){if(b.dataset.v==='end')projDate=p.end;else{const d=new Date();d.setDate(d.getDate()+7);projDate=ymd(d)}render()}
@@ -342,6 +405,8 @@ document.addEventListener('change',e=>{
   else if(t.id==='asof'){if(t.value){p.asOf=t.value.slice(0,16);save()}}
   else if(t.id==='thirdsat'){p.thirdSat=t.checked;save()}
   else if(t.id==='enddate'){if(t.value){p.end=t.value;save()}}
+  else if(t.id==='ttfile'){importFile(t.files[0]);t.value=''}
+  else if(t.dataset.impmap!==undefined){if(IMP){IMP.names[+t.dataset.impmap].to=t.value;rTT()}}
   else if(t.dataset.pn){const q=S.profiles.find(x=>x.id===t.dataset.pn);if(q&&t.value.trim()){q.name=t.value.trim();save()}}
   else if(t.dataset.sub){const s=sub(t.dataset.sub);if(!s)return;const f=t.dataset.f;
     if(f==='counted')s.counted=t.checked;else if(f==='att'||f==='cond'){s[f]=Math.max(0,+t.value||0);if(s.att>s.cond)s.cond=s.att}else if(t.value.trim())s[f]=f==='rname'||f==='type'?norm(t.value):t.value.trim();save()}
