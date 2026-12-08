@@ -2,7 +2,7 @@
 // Runs both inside the extension and as the website on GitHub Pages.
 const EXT=location.protocol==='chrome-extension:';
 const REPO='https://github.com/Guest0070/cue-attendance-board';
-const LKEYS=['attendance','cueSync','status'];
+const LKEYS=['attendance','cueSync','status','overall'];
 const hasBridge=()=>EXT||document.documentElement.dataset.cueExt==='1';
 const Store={
   load(cb){
@@ -108,18 +108,21 @@ function drawSync(){
 function applyLive(){
   const A=LIVE.attendance,p=S.profiles.find(q=>q.cue);
   if(!A||!A.rows?.length||!p||(p.liveAt||0)>=A.at)return false;
-  const nt=s=>String(s).toUpperCase().replace(/\s/g,''),added=[];
+  const nt=s=>String(s).toUpperCase().replace(/\s/g,''),added=[],seen=new Set(),off=[];
   for(const r of A.rows){
     const rn=String(r.name).toUpperCase().replace(/\s+/g,' ').trim(),ty=String(r.type).toUpperCase();
     let s=p.subjects.find(x=>x.rname===rn&&nt(x.type)===nt(ty));
     if(!s){const c=p.subjects.filter(x=>x.rname===rn);if(c.length===1)s=c[0]}
     if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:true};p.subjects.push(s);added.push(s.short)}
-    s.att=r.att;s.cond=Math.max(r.cond,r.att);
+    s.att=r.att;s.cond=Math.max(r.cond,r.att);s.counted=true;s.live=true;seen.add(s.id);
   }
+  // a row CUE no longer reports (an old hand-entered one) stays visible but stops counting
+  for(const s of p.subjects)if(!seen.has(s.id)){if(s.counted)off.push(s.short);s.counted=false;s.live=false}
   const t=new Date(LIVE.cueSync||A.at);
   p.asOf=ymd(t)+'T'+pad(t.getHours())+':'+pad(t.getMinutes());
   p.source='Live from CUE';p.liveAt=A.at;
   if(added.length)MSG='New from CUE: '+added.join(', ')+'. Give them timetable slots if they meet weekly.';
+  if(off.length)MSG=(MSG?MSG+' ':'')+'Not on CUE any more, so no longer counted: '+off.join(', ')+'.';
   return true;
 }
 const TABS=[['ov','Overview'],['bunk','Can I bunk?'],['plan','Planner'],['upd','Update'],['tt','Timetable'],['prof','Profiles']];
@@ -135,6 +138,12 @@ function render(){
 }
 
 // ---------- overview ----------
+// CUE's own overall figure, shown beside the board's sum so any gap is visible
+function cueLine(p,O){
+  const V=LIVE.overall;if(!p.cue||!V||V.held==null)return '';
+  const same=+V.present===O.a&&+V.held===O.c;
+  return `<div class="lbl" style="margin-top:6px">CUE shows <b class="${same?'':'red'}">${esc(Number(V.pct).toFixed(2))}%</b> (${esc(V.present)}/${esc(V.held)})${same?'':'. The board’s subjects don’t add up to CUE’s total: check Update → Counts by subject for a row that shouldn’t count.'}</div>`;
+}
 function rOv(){
   const p=C(),x=X(),skip=new Set(p.skips),ids=counted(),O=stats(ids,skip),left=O.budget-O.planned;
   const facts=[[O.safeNow,`classes you can bunk in a row from now and still be at ${p.target}%`],
@@ -147,7 +156,7 @@ function rOv(){
     return `<tr style="${L?'font-weight:800;border-top:2px solid var(--ink)':''}"><td>${L?'Overall':esc(nm(id))}${L?'':`<div class="meter"><i style="width:${Math.min(100,(s.now||0)*100)}%"></i><b style="left:${p.target}%"></b></div>`}</td><td class="num ${cls(s.now,x)}">${P(s.now)}<br><span class="lbl">${s.a}/${s.c}</span></td><td class="num">${s.safeNow}</td><td class="num ${spare<0?'red':''}">${s.max<x?'—':spare}${s.planned?`<br><span class="lbl">${s.planned} planned</span>`:''}</td><td class="num">${s.need===0?'—':s.need}</td><td class="num ${s.reach?'':'red'}">${s.reach==='now'?'Already':s.reach?esc(fD(s.reach)):'Not by end'}</td><td class="num ${cls(s.end,x)}">${P(s.end)}</td></tr>`}).join('');
   if(!projDate||projDate>p.end||projDate<p.asOf.slice(0,10)){const d=new Date();d.setDate(d.getDate()+14);projDate=ymd(d)>p.end?p.end:ymd(d)}
   const prow=[...ids.map(id=>({n:nm(id),s:stats([id],skip,projDate)})),{n:'Overall',s:stats(ids,skip,projDate),o:1}];
-  $('#main').innerHTML=`<section style="margin-top:22px"><div class="hero"><div><div class="lbl">Overall right now</div><div class="big num ${cls(O.now,x)}">${isFinite(O.now)?esc((O.now*100).toFixed(2))+'<small>%</small>':'—'}</div><div class="lbl" style="margin-top:10px">${O.a} attended of ${O.c} conducted · ${esc(p.source||'')}</div></div>
+  $('#main').innerHTML=`<section style="margin-top:22px"><div class="hero"><div><div class="lbl">Overall right now</div><div class="big num ${cls(O.now,x)}">${isFinite(O.now)?esc((O.now*100).toFixed(2))+'<small>%</small>':'—'}</div><div class="lbl" style="margin-top:10px">${O.a} attended of ${O.c} conducted · ${esc(p.source||'')}</div>${cueLine(p,O)}</div>
   <div>${facts.map(([v,l],i)=>`<div class="fact"><b class="num ${i<2&&v<=0?'red':i===2&&O.end<x?'red':''}">${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div></div>
   ${al.map(a=>`<div class="alert">${a}</div>`).join('')}</section>
   <h2>Subjects</h2><p class="sub">Each subject needs the target on its own, as well as overall. "Bunk now" is how many of that subject you can miss in a row from now and stay at the target. "Spare by term end" is how many you can miss in total and still finish at it, if you attend the rest.</p>

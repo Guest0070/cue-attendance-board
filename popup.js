@@ -31,6 +31,8 @@ function render() {
   } else {
     let a = 0, c = 0;
     A.rows.forEach((r) => { a += r.att; c += r.cond; });
+    // CUE's own overall figure is the official one; use it when it's there
+    if (D.overall && D.overall.held != null) { a = +D.overall.present; c = +D.overall.held; }
     const O = calc(a, c, x);
     $('#meta').textContent = st || `${D.semester ? D.semester + ' · ' : ''}fetched ${ago(A.at)}${D.cueSync ? ' · CUE last synced ' + when(D.cueSync) : ''}`;
     $('#att').innerHTML = `<div class="hero"><div><div class="lbl">Overall</div><div class="big ${cls(O.now, x)}">${isFinite(O.now) ? (O.now * 100).toFixed(2) + '<small>%</small>' : '—'}</div><div class="lbl">${a} attended of ${c} held</div></div>

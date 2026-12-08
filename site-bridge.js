@@ -2,7 +2,7 @@
 // extension has stored, and passes its Refresh button on. Nothing else is shared.
 (() => {
   document.documentElement.dataset.cueExt = '1';
-  const KEYS = ['attendance', 'cueSync', 'status'];
+  const KEYS = ['attendance', 'cueSync', 'status', 'overall'];
   const post = (data) => window.postMessage({ __cueLive: 1, data }, location.origin);
   const sendAll = () => chrome.storage.local.get(KEYS, post);
   chrome.storage.onChanged.addListener((ch, area) => {
