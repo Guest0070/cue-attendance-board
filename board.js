@@ -2,7 +2,7 @@
 // Runs both inside the extension and as the website on GitHub Pages.
 const EXT=location.protocol==='chrome-extension:';
 const REPO='https://github.com/Guest0070/cue-attendance-board';
-const LKEYS=['attendance','cueSync','status','overall','cueClass'];
+const LKEYS=['attendance','cueSync','status','overall','cueClass','lastMarked'];
 const hasBridge=()=>EXT||document.documentElement.dataset.cueExt==='1';
 const Store={
   load(cb){
@@ -100,14 +100,22 @@ function drawSync(){
   else if(!p.cue)t='This profile is updated by hand · <button class="sm" data-act="linkcue">Link to CUE</button>';
   else if(L.status&&Date.now()-L.status.at<120000&&L.status.state==='refreshing')t='Fetching from CUE…';
   else if(L.status&&Date.now()-L.status.at<120000&&L.status.state==='error')t='<span class="red">'+esc(/signed-out/.test(L.status.msg)?'CUE signed you out. Sign in again, then refresh.':'CUE didn’t answer. It may be down for maintenance.')+'</span> <button class="sm" data-act="live">Refresh</button>';
-  else if(L.attendance)t='Live from CUE · fetched '+esc(agoT(L.attendance.at))+(L.cueSync?' · CUE synced '+esc(new Date(L.cueSync).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})):'')+' <button class="sm" data-act="live">Refresh</button>';
+  else if(L.attendance)t='Live from CUE · fetched '+esc(agoT(L.attendance.at))+(L.lastMarked?' · attendance marked up to '+esc(fD(L.lastMarked)):L.cueSync?' · CUE synced '+esc(new Date(L.cueSync).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})):'')+' <button class="sm" data-act="live">Refresh</button>';
   else t='No live data yet. Sign in to CUE, then <button class="sm" data-act="live">Refresh</button>';
   $('#sync').innerHTML=t;
+}
+// counts cover up to the end of the last day CUE has attendance marked for;
+// CUE's "last synced" time can be later than that, so it is only a fallback
+function liveAsOf(){
+  if(LIVE.lastMarked&&/^\d{4}-\d{2}-\d{2}$/.test(LIVE.lastMarked))return LIVE.lastMarked+'T23:59';
+  const t=new Date(LIVE.cueSync||LIVE.attendance?.at||Date.now());
+  return ymd(t)+'T'+pad(t.getHours())+':'+pad(t.getMinutes());
 }
 // copy the extension's latest CUE numbers into the profile linked to CUE
 function applyLive(){
   const A=LIVE.attendance,p=S.profiles.find(q=>q.cue);
-  if(!A||!A.rows?.length||!p||(p.liveAt||0)>=A.at)return false;
+  if(!A||!A.rows?.length||!p)return false;
+  if((p.liveAt||0)>=A.at){const a=liveAsOf();if(a&&a!==p.asOf){p.asOf=a;return true}return false}
   const nt=s=>String(s).toUpperCase().replace(/\s/g,''),added=[],seen=new Set(),off=[];
   for(const r of A.rows){
     const rn=String(r.name).toUpperCase().replace(/\s+/g,' ').trim(),ty=String(r.type).toUpperCase();
@@ -119,8 +127,7 @@ function applyLive(){
   }
   // a row CUE no longer reports (an old hand-entered one) stays visible but stops counting
   for(const s of p.subjects)if(!seen.has(s.id)){if(s.counted)off.push(s.short);s.counted=false;s.live=false}
-  const t=new Date(LIVE.cueSync||A.at);
-  p.asOf=ymd(t)+'T'+pad(t.getHours())+':'+pad(t.getMinutes());
+  p.asOf=liveAsOf();
   p.source='Live from CUE';p.liveAt=A.at;
   if(added.length)MSG='New from CUE: '+added.join(', ')+'. Give them timetable slots if they meet weekly.';
   if(off.length)MSG=(MSG?MSG+' ':'')+'Not on CUE any more, so no longer counted: '+off.join(', ')+'.';

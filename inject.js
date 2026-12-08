@@ -34,9 +34,9 @@
     return res;
   };
 
-  const post = async (path, q) => {
+  const post = async (path, q, body) => {
     const r = await base(ATT + path + (q ? '?' + new URLSearchParams(q) : ''), {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: auth }, body: '{}'
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: auth }, body: body ? JSON.stringify(body) : '{}'
     });
     const t = await r.text();
     pass(r.url, r.status, t);
@@ -54,7 +54,9 @@
       const cur = (Array.isArray(sems) && (sems.find((s) => s.isCurrent) || sems[0])) || null;
       if (!cur) throw new Error('no semester');
       const q = { sessionId: cur.sessionId, studentDurationDetailId: cur.studentDurationDetailId };
-      await Promise.all([post('getCourseWiseAttendance', q), post('getAttendanceCount', q), post('getLastSinkDateTime', q)]);
+      await Promise.all([post('getCourseWiseAttendance', q), post('getAttendanceCount', q), post('getLastSinkDateTime', q),
+        // which days actually have attendance marked, so "counts as of" is the last marked day
+        post('getPerDayAttendanceCount', null, { ...q, startDate: '', endDate: '', filterType: 'ALL' }).catch(() => {})]);
       // class and section (e.g. "6BBA B BYC"), used to pick the timetable; optional
       try {
         const r = await base(API + 'ClassTimetableServices/Student/StudentTimeTable/getStudentClass', {

@@ -29,6 +29,10 @@
     } else if (ep === 'getLastSinkDateTime' && j && Array.isArray(j.lastSinkDate)) {
       const [y, mo, d, h = 0, mi = 0] = j.lastSinkDate;
       store.set({ cueSync: new Date(y, mo - 1, d, h, mi).getTime() });
+    } else if (ep === 'getPerDayAttendanceCount' && Array.isArray(j)) {
+      const marked = j.filter((d) => d && d.date && ((+d.presentCount || 0) + (+d.absentCount || 0) + (+d.cocurricularCount || 0) + (+d.medicalLeaveCount || 0)) > 0)
+        .map((d) => String(d.date).slice(0, 10)).sort();
+      if (marked.length) store.set({ lastMarked: marked[marked.length - 1] });
     } else if (ep === 'getStudentSemesters' && Array.isArray(j)) {
       const cur = j.find((s) => s.isCurrent) || j[0];
       if (cur) store.set({ semester: cur.sessionName });
