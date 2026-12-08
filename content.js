@@ -44,7 +44,7 @@
         store.set({ days: trimmed });
       });
     } else if (/getStudentClass$/.test(ep) && j && j.label) {
-      store.get({ profile: {} }, ({ profile }) => store.set({ profile: { ...profile, Class: j.label } }));
+      store.get({ profile: {} }, ({ profile }) => store.set({ profile: { ...profile, Class: j.label }, cueClass: j.label }));
     }
   }
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CUE Attendance Board",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Live attendance from CHRIST University's CUE with a full bunk planner: per-subject targets, timetable, extra and cancelled classes, holidays and profiles.",
   "permissions": [
     "storage"

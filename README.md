@@ -16,7 +16,7 @@ A Chrome extension for CHRIST University students. It pulls your live attendance
     and where you'll be on any date.
   - Can I bunk?: tick classes or a whole day and get a verdict.
   - Planner: plan bunks class by class or day by day, with your % at the end of each day.
-  - Timetable: import your timetable from an Excel or CSV file (with a preview and subject matching), or edit the weekly timetable by hand, extra classes, cancelled classes, holidays, third-Saturday rule, term end.
+  - Timetable: picked automatically from your CUE class and section (built in: 6BBA B and VI BCOM AFA); or import your timetable from an Excel or CSV file (with a preview and subject matching), or edit the weekly timetable by hand, extra classes, cancelled classes, holidays, third-Saturday rule, term end.
   - Profiles: several registers (yours, a friend's); the one linked to CUE takes the live numbers.
   - Backup and restore.
 

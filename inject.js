@@ -55,6 +55,12 @@
       if (!cur) throw new Error('no semester');
       const q = { sessionId: cur.sessionId, studentDurationDetailId: cur.studentDurationDetailId };
       await Promise.all([post('getCourseWiseAttendance', q), post('getAttendanceCount', q), post('getLastSinkDateTime', q)]);
+      // class and section (e.g. "6BBA B BYC"), used to pick the timetable; optional
+      try {
+        const r = await base(API + 'ClassTimetableServices/Student/StudentTimeTable/getStudentClass', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: auth }, body: '{}' });
+        pass(r.url, r.status, await r.text());
+      } catch (e) {}
       send({ kind: 'status', state: 'ok', why });
     } catch (e) {
       send({ kind: 'status', state: 'error', msg: String(e && e.message || e) });

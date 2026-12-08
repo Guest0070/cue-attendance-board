@@ -2,7 +2,7 @@
 // Runs both inside the extension and as the website on GitHub Pages.
 const EXT=location.protocol==='chrome-extension:';
 const REPO='https://github.com/Guest0070/cue-attendance-board';
-const LKEYS=['attendance','cueSync','status','overall'];
+const LKEYS=['attendance','cueSync','status','overall','cueClass'];
 const hasBridge=()=>EXT||document.documentElement.dataset.cueExt==='1';
 const Store={
   load(cb){
@@ -113,6 +113,7 @@ function applyLive(){
     const rn=String(r.name).toUpperCase().replace(/\s+/g,' ').trim(),ty=String(r.type).toUpperCase();
     let s=p.subjects.find(x=>x.rname===rn&&nt(x.type)===nt(ty));
     if(!s){const c=p.subjects.filter(x=>x.rname===rn);if(c.length===1)s=c[0]}
+    if(!s){const m=matchIn(p.subjects.filter(x=>!seen.has(x.id)),rn,ty);if(m&&nz(m.rname)!==''&&!A.rows.some(o=>o!==r&&String(o.name).toUpperCase().replace(/\s+/g,' ').trim()===m.rname))s=m}
     if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:true};p.subjects.push(s);added.push(s.short)}
     s.att=r.att;s.cond=Math.max(r.cond,r.att);s.counted=true;s.live=true;if(r.code)s.code=r.code;seen.add(s.id);
   }
@@ -260,27 +261,64 @@ function parseReport(text,fname){
 }
 // ---------- timetable ----------
 function opts(sel,all){return (all?`<option value="ALL">All classes that day</option>`:'')+C().subjects.map(s=>`<option value="${esc(s.id)}" ${s.id===sel?'selected':''}>${esc(s.short)}</option>`).join('')}
+// ---------- class timetables ----------
+// Picked automatically from the class and section CUE reports (e.g. "6BBA B BYC").
+const PRESETS=[
+ {id:'6bba-b',name:'6BBA B',match:/B\.?\s?B\.?\s?A\.?\s*B\d?\b/i,end:'2027-01-25',thirdSat:true,
+  holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation (reopens Mon 4 Jan)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'}],
+  subjects:{FM:['FINANCIAL MODELLING','THEORY'],DER:['DERIVATIVES','THEORY'],GBF:['GLOBAL BUSINESS FINANCE','THEORY'],CV:['CORPORATE VALUATION','THEORY'],
+   PAT:['PREDICTIVE ANALYTICS IN FINANCE','THEORY'],MA:['MANAGEMENT ACCOUNTING','THEORY'],LGE:['LAW, GOVERNANCE AND ETHICS','THEORY'],PRJ:['PROJECT','PRACTICAL']},
+  tt:'1 10:00 FM|1 11:00 DER|1 14:00 GBF|1 15:00 CV|2 10:00 PAT|2 15:00 MA|3 10:00 FM|3 11:00 DER|3 15:00 LGE|4 10:00 MA|4 11:00 DER|4 13:00 LGE|4 14:00 PRJ|4 15:00 GBF|5 10:00 MA|5 11:00 FM|5 13:00 PAT|5 15:00 CV|6 09:00 CV|6 11:00 LGE|6 12:00 GBF'},
+ {id:'6bcom-afa',name:'VI BCOM AFA',match:/B\.?\s?COM.*AFA/i,end:'2027-03-05',thirdSat:true,
+  holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation'},{from:'2027-01-04',to:'2027-01-09',label:'Mid-sem exams (no classes)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'},{from:'2027-01-26',to:'2027-01-26',label:'Republic Day'},{from:'2027-03-06',to:'2027-03-06',label:'Maha Shivaratri'}],
+  subjects:{BF:['BEHAVIOURAL FINANCE','THEORY'],DLN:['DEEP LEARNING AND NATURAL LANGUAGE PROCESSING','THEORY'],DMHA:['DIGITAL MARKETING AND HUMAN RESOURCES APPLICATIONS','THEORY'],
+   RMD:['RISK MANAGEMENT & DERIVATIVES','THEORY'],TL:['TAXATION LAWS -II','THEORY'],MEN:['MENTORING','THEORY']},
+  tt:'1 10:00 TL|1 11:00 DLN|1 14:00 DMHA|1 15:00 RMD|2 10:00 TL|2 13:00 BF|2 14:00 DLN|2 15:00 DMHA|3 10:00 TL|3 13:00 RMD|3 15:00 BF|4 10:00 DLN|4 14:00 RMD|4 15:00 BF|5 10:00 BF|5 11:00 MEN|5 13:00 DMHA|5 15:00 RMD|6 09:00 DMHA|6 11:00 DLN|6 12:00 TL'}
+];
+// best subject in a list for a name (and Theory/Practical type); null if nothing close
+function matchIn(subs,text,type,inner){
+  const t=nz(text),prac=/PRAC|LAB/i.test(type||text);if(!t)return null;
+  // subjects CUE reports come first, so a leftover row from another class can't win
+  if(!inner){const live=subs.filter(s=>s.live);if(live.length&&live.length<subs.length){const m=matchIn(live,text,type,true);if(m)return m}}
+  let top=null,ts=0;
+  for(const s of subs){let v=0;
+    for(const k of [s.id,s.short,s.rname,s.code]){const q=nz(k);if(!q)continue;
+      // a contained name only counts if it is most of the other (DERIVATIVES is not RISK MANAGEMENT & DERIVATIVES)
+      if(q===t)v=Math.max(v,3);else if(q.length>=3&&(t.includes(q)||q.includes(t))&&Math.min(q.length,t.length)/Math.max(q.length,t.length)>=0.6)v=Math.max(v,2)}
+    if(v<2)for(const name of [s.rname,s.short]){const tw=words(text),cw=words(name);
+      if(tw.length&&cw.length&&tw.length/cw.length>=0.6&&cw.length/tw.length>=0.6&&tw.every(w=>cw.some(c=>c.startsWith(w)||w.startsWith(c))))v=Math.max(v,1.5)}
+    if(v&&(/PRAC/.test(nz(s.type))===prac))v+=0.5;
+    if(v>ts){ts=v;top=s}}
+  return ts>=1.5?top:null;
+}
+const presetFor=label=>PRESETS.find(x=>x.match.test(String(label||'')))||null;
+// put a class timetable on a profile; subjects are matched by name, missing ones added
+function usePreset(p,pr,full){
+  const map={};
+  for(const [k,[rn,ty]] of Object.entries(pr.subjects)){
+    let s=matchIn(p.subjects,rn,ty);
+    if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:true};p.subjects.push(s)}
+    map[k]=s.id;
+  }
+  p.tt=pr.tt.split('|').map(x=>{const[d,t,k]=x.split(' ');return{d:+d,t,s:map[k]}});
+  if(full){p.end=pr.end;p.thirdSat=pr.thirdSat;p.holidays=JSON.parse(JSON.stringify(pr.holidays))}
+  p.preset=pr.id;
+}
+// automatic mode: follow the class CUE reports for the profile linked to CUE
+function applyClass(){
+  const p=S.profiles.find(q=>q.cue);if(!p||(p.ttMode||'auto')!=='auto')return false;
+  const pr=presetFor(LIVE.cueClass);if(!pr)return false;
+  const first=p.preset!==pr.id,before=JSON.stringify(p.tt);
+  usePreset(p,pr,first);
+  if(first)MSG=`Timetable set to ${pr.name}, matching your CUE class (${LIVE.cueClass}).`;
+  return first||before!==JSON.stringify(p.tt);
+}
 // ---------- timetable import ----------
 let IMP=null; // {items, layout, sheet, names:[{text, to}]}
 const nz=v=>String(v||'').toUpperCase().replace(/&/g,'AND').replace(/[^A-Z0-9]/g,'');
 const STOP=/^(THEORY|PRACTICAL|PRAC|LAB|AND|OF|IN|THE|FOR|CLASS|T|P)$/;
 const words=v=>String(v||'').toUpperCase().replace(/&/g,' ').split(/[^A-Z0-9]+/).filter(w=>w.length>1&&!STOP.test(w));
-function guessSubject(text){
-  const t=nz(text),prac=/PRAC|LAB/i.test(text),subs=C().subjects;
-  if(!t)return '';
-  const score=s=>{
-    let best=0;
-    for(const k of [s.id,s.short,s.rname,s.code]){const v=nz(k);if(!v)continue;
-      if(v===t)best=Math.max(best,3);else if(v.length>=3&&(t.includes(v)||v.includes(t)))best=Math.max(best,2)}
-    // word by word: "Corp Valuation" matches "Corporate Valuation"
-    if(best<2){const tw=words(text),cw=words((s.rname||'')+' '+(s.short||''));
-      if(tw.length&&tw.every(w=>cw.some(c=>c.startsWith(w)||w.startsWith(c))))best=Math.max(best,1.5)}
-    if(best&&(/PRAC/.test(nz(s.type))===prac))best+=0.5;
-    return best;
-  };
-  let top=null,ts=0;for(const s of subs){const v=score(s);if(v>ts){ts=v;top=s}}
-  return top?top.id:'__new';
-}
+function guessSubject(text){const m=matchIn(C().subjects,text);return m?m.id:'__new'}
 async function importFile(f){
   if(!f)return;
   try{
@@ -317,13 +355,21 @@ function applyImport(){
       P.subjects.push(s);map[n.text]=s.id;
     }else map[n.text]=n.to;
   }
-  P.tt=IMP.items.filter(x=>map[x.subj]).map(x=>({d:x.d,t:x.t,s:map[x.subj]}));
+  P.tt=IMP.items.filter(x=>map[x.subj]).map(x=>({d:x.d,t:x.t,s:map[x.subj]}));P.ttMode='manual';
   MSG=`Timetable replaced: ${P.tt.length} classes a week.`;IMP=null;save();
+}
+function modeHTML(p){
+  const mode=p.ttMode||'auto',pr=PRESETS.find(x=>x.id===p.preset),cls=LIVE.cueClass;
+  const note=mode==='auto'?(pr?`Following your CUE class${cls?` (${esc(cls)})`:''}: <b>${esc(pr.name)}</b>.`:cls?`No built-in timetable matches your CUE class (${esc(cls)}), so this one is kept as it is.`:'Will switch to your class timetable once the extension reads your CUE class.')
+    :mode==='manual'?'Your own timetable. Edits here, or an import, keep it.':`Fixed to <b>${esc((pr||{}).name||mode)}</b>.`;
+  return `<div class="row" style="margin:4px 0 16px"><label class="lbl" for="ttmode" style="font-size:16px;color:var(--ink)"><b>Timetable</b></label><select id="ttmode">
+  <option value="auto" ${mode==='auto'?'selected':''}>Automatic, from my CUE class</option>${PRESETS.map(x=>`<option value="${x.id}" ${mode===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="manual" ${mode==='manual'?'selected':''}>My own</option></select>
+  <span class="lbl">${note}</span></div>`;
 }
 function rTT(){
   const p=C(),f0=p.subjects[0]?.id||'';
   const lst=(arr,f,del)=>arr.length?arr.map((o,i)=>`<div class="tr">${f(o)}<button class="sm" data-act="${del}" data-i="${i}" aria-label="Remove">✕</button></div>`).join(''):'<p class="lbl">None yet.</p>';
-  $('#main').innerHTML=`<h2>Weekly timetable</h2>${impHTML()}<div style="height:18px"></div><p class="sub">Only classes that count toward attendance need to be here. Each row is a one-hour slot for ${esc(p.name)}.</p>
+  $('#main').innerHTML=`<h2>Weekly timetable</h2>${modeHTML(p)}${impHTML()}<div style="height:18px"></div><p class="sub">Only classes that count toward attendance need to be here. Each row is a one-hour slot for ${esc(p.name)}.</p>
   <div class="ttg">${[1,2,3,4,5,6].map(d=>`<div><h3>${DAYN[d]}</h3>${p.tt.map((e,i)=>({e,i})).filter(o=>+o.e.d===d).sort((a,b)=>hm(a.e.t)-hm(b.e.t)).map(({e,i})=>`<div class="tr"><input type="time" value="${esc(e.t)}" data-tt="${i}" data-f="t" aria-label="Start time"><select data-tt="${i}" data-f="s" aria-label="Subject">${opts(e.s)}</select><button class="sm" data-act="ttdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}<button class="sm" data-act="ttadd" data-d="${d}">+ Add class</button></div>`).join('')}</div>
   <h2>Extra classes</h2><p class="sub">Classes taken on top of the timetable. They count in every projection and can be planned as bunks.</p>
   <div class="lst">${lst(p.extras,o=>`<span>${esc(fD(o.date))}</span><span>${fT(o.t)}</span><span>${esc(nm(o.s))}</span><span>${+o.n||1} hr</span>`,'xdel')}</div>
@@ -376,8 +422,8 @@ document.addEventListener('click',e=>{
   else if(a==='undo'&&UNDO){const j=S.profiles.findIndex(x=>x.id===UNDO.id);if(j>=0)S.profiles[j]=JSON.parse(UNDO.json);UNDO=null;LOG={};MSG='Undone.';save()}
   else if(a==='sadd'){const sh=$('#ns').value.trim(),rn=$('#nr').value.trim();if(!sh&&!rn){$('#ns').focus();return}p.subjects.push({id:'S'+uid(),short:sh||rn,rname:norm(rn||sh),type:$('#nt').value,att:Math.max(0,+$('#na').value||0),cond:Math.max(+$('#na').value||0,+$('#nc').value||0),counted:true});MSG='Subject added. Give it slots in Timetable.';save()}
   else if(a==='sdel'){if(!arm('S'+id))return;p.subjects=p.subjects.filter(s=>s.id!==id);p.tt=p.tt.filter(t=>t.s!==id);p.extras=p.extras.filter(t=>t.s!==id);p.cancels=p.cancels.filter(t=>t.s!==id);p.skips=p.skips.filter(k=>k.split('|')[2]!==id);save()}
-  else if(a==='ttdel'){p.tt.splice(i,1);save()}
-  else if(a==='ttadd'){const d=+b.dataset.d,l=p.tt.filter(e=>+e.d===d).map(e=>hm(e.t)),t=l.length?Math.min(Math.max(...l)+60,17*60):600;if(!p.subjects.length){MSG='Add a subject first (Update tab).';render();return}p.tt.push({d,t:pad(Math.floor(t/60))+':'+pad(t%60),s:p.subjects[0].id});save()}
+  else if(a==='ttdel'){p.tt.splice(i,1);p.ttMode='manual';save()}
+  else if(a==='ttadd'){const d=+b.dataset.d,l=p.tt.filter(e=>+e.d===d).map(e=>hm(e.t)),t=l.length?Math.min(Math.max(...l)+60,17*60):600;if(!p.subjects.length){MSG='Add a subject first (Update tab).';render();return}p.tt.push({d,t:pad(Math.floor(t/60))+':'+pad(t%60),s:p.subjects[0].id});p.ttMode='manual';save()}
   else if(a==='xdel'){p.extras.splice(i,1);save()}
   else if(a==='kdel'){p.cancels.splice(i,1);save()}
   else if(a==='hdel'){p.holidays.splice(i,1);save()}
@@ -410,15 +456,16 @@ document.addEventListener('change',e=>{
   else if(t.dataset.pn){const q=S.profiles.find(x=>x.id===t.dataset.pn);if(q&&t.value.trim()){q.name=t.value.trim();save()}}
   else if(t.dataset.sub){const s=sub(t.dataset.sub);if(!s)return;const f=t.dataset.f;
     if(f==='counted')s.counted=t.checked;else if(f==='att'||f==='cond'){s[f]=Math.max(0,+t.value||0);if(s.att>s.cond)s.cond=s.att}else if(t.value.trim())s[f]=f==='rname'||f==='type'?norm(t.value):t.value.trim();save()}
-  else if(t.dataset.tt!==undefined){const o=p.tt[+t.dataset.tt];if(o&&t.value){o[t.dataset.f]=t.value;save()}}
+  else if(t.dataset.tt!==undefined){const o=p.tt[+t.dataset.tt];if(o&&t.value){o[t.dataset.f]=t.value;p.ttMode='manual';save()}}
+  else if(t.id==='ttmode'){const v=t.value;if(v==='auto'){p.ttMode='auto';p.preset='';if(!applyClass())MSG=LIVE.cueClass?`No built-in timetable for ${LIVE.cueClass} yet; keeping the current one.`:'The timetable will follow your CUE class as soon as the extension has read it.'}else if(v==='manual'){p.ttMode='manual'}else{const pr=PRESETS.find(x=>x.id===v);if(pr){usePreset(p,pr,true);p.ttMode=pr.id;MSG='Timetable set to '+pr.name+'.'}}save()}
 });
 
 new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true});
 Store.load(d=>{
   if(d.board&&d.board.v===2&&d.board.profiles?.length)S=d.board;
   for(const k of LKEYS)if(d[k]!==undefined)LIVE[k]=d[k];
-  if(applyLive())Store.saveBoard(S);
+  const ch=applyLive(),cl=applyClass();if(ch||cl)Store.saveBoard(S);
   render();
-  Store.onLive(o=>{Object.assign(LIVE,o);if(applyLive()){Store.saveBoard(S);render()}else drawSync()});
+  Store.onLive(o=>{Object.assign(LIVE,o);const ch=applyLive(),cl=applyClass();if(ch||cl){Store.saveBoard(S);render()}else drawSync()});
 });
 }
