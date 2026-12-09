@@ -22,7 +22,7 @@
   };
 
   window.fetch = async function (input, init) {
-    const url = typeof input === 'string' ? input : input && input.url;
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input && input.url;
     const a = authOf(init && init.headers) || (input && input.headers ? authOf(input.headers) : '');
     if (a && String(url).startsWith(API)) {
       const first = !auth;

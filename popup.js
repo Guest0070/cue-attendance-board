@@ -21,9 +21,12 @@ function statusLine() {
   return '';
 }
 
+// the target of the board profile linked to CUE, so popup and board agree
+const linked = () => (D.board && Array.isArray(D.board.profiles) ? D.board.profiles.find((p) => p && p.cue) : null);
+const target = () => +(linked() || {}).target || D.target || 75;
 function render() {
-  const x = (D.target || 75) / 100, A = D.attendance;
-  $('#tgt').value = D.target || 75;
+  const x = target() / 100, A = D.attendance;
+  $('#tgt').value = target();
   const st = statusLine();
   if (!A || !A.rows?.length) {
     $('#meta').textContent = st || 'Nothing fetched yet';
@@ -46,7 +49,7 @@ function render() {
   if (days.length) {
     const dates = [...new Set(days.map((d) => d.d))].sort().slice(-2).reverse();
     $('#recent').innerHTML = `<h2>Latest marked classes</h2>` + dates.map((dt) => {
-      const l = days.filter((d) => d.d === dt).sort((a, b) => a.t.localeCompare(b.t));
+      const l = days.filter((d) => d.d === dt).sort((a, b) => String(a.t || '').localeCompare(String(b.t || '')));
       return `<div class="lbl" style="margin-top:6px">${esc(new Date(dt + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }))}</div>` +
         l.map((d) => `<div><span class="pa ${d.s === 'P' ? 'P' : 'A'}">${esc(d.s)}</span>${esc(d.t)} ${esc(d.n)}</div>`).join('');
     }).join('') + '<p class="lbl">Updates when you open CUE’s attendance page.</p>';
@@ -60,17 +63,33 @@ function render() {
 }
 
 function load() { chrome.storage.local.get(null, (d) => { D = d; render(); }); }
-chrome.storage.onChanged.addListener(load);
+// a refresh writes several keys at once: read storage once for the batch
+let loadT = 0;
+chrome.storage.onChanged.addListener(() => { clearTimeout(loadT); loadT = setTimeout(load, 80); });
 load();
 
 const flash = (t) => { $('#msg').textContent = t; clearTimeout(flash.t); flash.t = setTimeout(() => ($('#msg').textContent = ''), 5000); };
 const copy = (t, ok) => navigator.clipboard.writeText(t).then(() => flash(ok), () => flash('Copy was blocked.'));
 
-$('#tgt').addEventListener('change', (e) => { const v = +e.target.value; if (v > 0 && v < 100) chrome.storage.local.set({ target: v }); });
+$('#tgt').addEventListener('change', (e) => {
+  const v = +e.target.value;
+  if (!(v > 0 && v < 100)) return;
+  chrome.storage.local.get(['board'], ({ board }) => {
+    const p = board && Array.isArray(board.profiles) && board.profiles.find((q) => q && q.cue);
+    if (p) { p.target = v; board.savedAt = Date.now(); chrome.storage.local.set({ board, target: v }); } else chrome.storage.local.set({ target: v });
+  });
+});
 
 $('#refresh').addEventListener('click', async () => flash(await cueRefresh()));
 $('#board').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('board.html') }));
 
 $('#copyJson').addEventListener('click', () => copy(JSON.stringify({ attendance: D.attendance || null, overall: D.overall || null, profile: D.profile || null }, null, 2), 'Copied as JSON.'));
 $('#copyLog').addEventListener('click', () => copy((D.log || []).map((l) => `${new Date(l.at).toISOString()} ${l.status} ${l.ep}`).join('\n'), 'List copied.'));
-$('#clear').addEventListener('click', () => chrome.storage.local.clear(() => flash('Cleared.')));
+// clears what was fetched from CUE; the board (profiles, timetables, plans) is kept
+const CUE_KEYS = ['attendance', 'overall', 'log', 'days', 'profile', 'status', 'cueSync', 'lastMarked', 'lastMarkedAt', 'lastMarkedReg', 'cueClass', 'cueClassReg', 'semester'];
+let clearArmed = 0;
+$('#clear').addEventListener('click', (e) => {
+  if (Date.now() - clearArmed > 4000) { clearArmed = Date.now(); e.target.textContent = 'Click again to clear'; setTimeout(() => (e.target.textContent = 'Clear saved data'), 4000); return; }
+  clearArmed = 0; e.target.textContent = 'Clear saved data';
+  chrome.storage.local.remove(CUE_KEYS, () => flash('Cleared the CUE data. Your board is kept.'));
+});

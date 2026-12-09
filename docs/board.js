@@ -2,7 +2,7 @@
 // Runs both inside the extension and as the website on GitHub Pages.
 const EXT=location.protocol==='chrome-extension:';
 const REPO='https://github.com/Guest0070/cue-attendance-board';
-const LKEYS=['attendance','cueSync','status','overall','cueClass','lastMarked'];
+const LKEYS=['attendance','cueSync','status','overall','cueClass','cueClassReg','lastMarked','lastMarkedAt','lastMarkedReg'];
 const hasBridge=()=>EXT||document.documentElement.dataset.cueExt==='1';
 const Store={
   load(cb){
@@ -10,7 +10,12 @@ const Store={
     let d={};try{d.board=JSON.parse(localStorage.getItem('cue-board')||'null')}catch(e){}
     cb(d);
   },
-  saveBoard(b){if(EXT)chrome.storage.local.set({board:b});else try{localStorage.setItem('cue-board',JSON.stringify(b))}catch(e){}},
+  saveBoard(b){if(EXT)chrome.storage.local.set({board:b},()=>{if(chrome.runtime.lastError)alertSave()});else try{localStorage.setItem('cue-board',JSON.stringify(b))}catch(e){alertSave()}},
+  // another open board tab saved: take its newer copy so this tab can't overwrite it with old data
+  onBoard(fn){
+    if(EXT)return chrome.storage.onChanged.addListener((ch,area)=>{if(area==='local'&&ch.board?.newValue)fn(ch.board.newValue)});
+    addEventListener('storage',e=>{if(e.key==='cue-board'&&e.newValue)try{fn(JSON.parse(e.newValue))}catch(x){}});
+  },
   onLive(fn){
     if(EXT)return chrome.storage.onChanged.addListener((ch,area)=>{if(area!=='local')return;const o={};let hit=0;for(const k of LKEYS)if(ch[k]){o[k]=ch[k].newValue;hit=1}if(hit)fn(o)});
     // the extension's bridge script posts live numbers into this page
@@ -27,6 +32,7 @@ const Store={
   }
 };
 const UK='att-board-ui';
+function alertSave(){const t=document.querySelector('#toast');if(t)t.innerHTML='<div class="toast" role="status">Couldn’t save: this browser’s storage is full. Copy a backup from Profiles, then clear old plans.</div>'}
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -40,11 +46,43 @@ const P=v=>isFinite(v)?(v*100).toFixed(2)+'%':'—';
 const nowLocal=()=>{const d=new Date();return ymd(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const today=()=>ymd(new Date());
+const DRE=/^\d{4}-\d{2}-\d{2}$/,TRE=/^\d{1,2}:\d{2}$/;
+// fill in and clean every field a profile needs, so an old, partial or hand-edited backup
+// can't crash the board or put markup into the page
+function fixProfile(q,base){
+  const b=base||{},arr=v=>Array.isArray(v)?v:[],str=v=>v==null?'':String(v),num=v=>Math.max(0,Math.floor(+v||0));
+  q=q&&typeof q==='object'?q:{};
+  q.id=str(q.id)||'p'+uid();q.name=str(q.name)||'Profile';
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q.asOf))q.asOf=DRE.test(q.asOf)?q.asOf+'T00:00':nowLocal();
+  if(!DRE.test(q.end))q.end=DRE.test(b.end)?b.end:q.asOf.slice(0,10);
+  q.target=Math.min(99,Math.max(1,+q.target||75));
+  q.thirdSat=q.thirdSat!==false;q.source=str(q.source);
+  q.subjects=arr(q.subjects).filter(s=>s&&typeof s==='object'&&s.id!=null).map(s=>{s.id=str(s.id);s.short=str(s.short||s.rname||s.id);s.rname=str(s.rname);s.type=str(s.type||'THEORY');s.att=num(s.att);s.cond=Math.max(num(s.cond),s.att);s.counted=s.counted!==false;return s});
+  q.tt=arr(q.tt).filter(e=>e&&TRE.test(e.t)&&+e.d>=0&&+e.d<=6).map(e=>({d:+e.d,t:e.t,s:str(e.s)}));
+  q.holidays=arr(q.holidays).filter(h=>h&&DRE.test(h.from)).map(h=>{const to=DRE.test(h.to)?h.to:h.from;return{from:h.from<=to?h.from:to,to:h.from<=to?to:h.from,label:str(h.label)}});
+  q.extras=arr(q.extras).filter(x=>x&&DRE.test(x.date)&&TRE.test(x.t)).map(x=>({id:str(x.id)||uid(),date:x.date,t:x.t,s:str(x.s),n:Math.min(12,Math.max(1,Math.floor(+x.n||1)))}));
+  q.cancels=arr(q.cancels).filter(c=>c&&DRE.test(c.date)).map(c=>({date:c.date,s:str(c.s||'ALL'),label:str(c.label)}));
+  q.skips=arr(q.skips).map(str);
+  q.cue=!!q.cue;q.liveAt=+q.liveAt||0;if(q.cueReg!=null)q.cueReg=str(q.cueReg);
+  if(q.calFrom==null){const c=PRESETS.find(pr=>calOf(pr)===calOf(q));if(c)q.calFrom=c.id}
+  if(q.ttMode==null)q.ttMode=!q.tt.length||PRESETS.some(pr=>slotsOf(pr.tt.split('|').map(x=>x.split(' ')).map(([d,t])=>({d,t})))===slotsOf(q.tt))?'auto':'manual';
+  return q;
+}
+function calOf(p){return p?JSON.stringify([p.end,!!p.thirdSat,p.holidays.map(h=>[h.from,h.to||h.from])]):'-'}
+function slotsOf(tt){return tt.map(e=>+e.d+' '+e.t).sort().join('|')}
+function fixBoard(b){
+  b.profiles=b.profiles.map(q=>fixProfile(q));
+  const ids=new Set(),regs=new Set();[...b.profiles].sort((x,y)=>(!!y.cue-!!x.cue)||((+y.liveAt||0)-(+x.liveAt||0))).forEach(q=>{while(ids.has(q.id))q.id='p'+uid();ids.add(q.id);if(q.cueReg){if(regs.has(q.cueReg))delete q.cueReg;else regs.add(q.cueReg)}});
+  if(!b.dropped||typeof b.dropped!=='object')delete b.dropped;
+  if(!b.profiles.some(q=>q.id===b.active))b.active=b.profiles[0].id;
+  if(b.profiles.filter(q=>q.cue).length>1)b.profiles.forEach((q,i)=>{if(i!==b.profiles.findIndex(x=>x.cue))q.cue=false});
+  b.v=2;b.savedAt=+b.savedAt||0;return b;
+}
 
-const SEED={"v": 2, "savedAt": 1, "active": "bba", "profiles": [{"id": "bba", "name": "6BBA B", "asOf": "2026-12-05T11:43", "end": "2027-01-25", "target": 75, "thirdSat": true, "source": "Waiting for live data from CUE", "subjects": [{"id": "CV", "rname": "CORPORATE VALUATION", "type": "THEORY", "short": "Corporate Valuation", "att": 0, "cond": 0, "counted": true}, {"id": "DER", "rname": "DERIVATIVES", "type": "THEORY", "short": "Derivatives", "att": 0, "cond": 0, "counted": true}, {"id": "FM", "rname": "FINANCIAL MODELLING", "type": "THEORY", "short": "Financial Modelling", "att": 0, "cond": 0, "counted": true}, {"id": "GBF", "rname": "GLOBAL BUSINESS FINANCE", "type": "THEORY", "short": "Global Business Finance", "att": 0, "cond": 0, "counted": true}, {"id": "LGE", "rname": "LAW, GOVERNANCE AND ETHICS", "type": "THEORY", "short": "Law, Gov. & Ethics", "att": 0, "cond": 0, "counted": true}, {"id": "MA", "rname": "MANAGEMENT ACCOUNTING", "type": "THEORY", "short": "Mgt Accounting", "att": 0, "cond": 0, "counted": true}, {"id": "PAT", "rname": "PREDICTIVE ANALYTICS IN FINANCE", "type": "THEORY", "short": "Pred. Analytics (T)", "att": 0, "cond": 0, "counted": true}, {"id": "PAP", "rname": "PREDICTIVE ANALYTICS IN FINANCE", "type": "PRACTICAL", "short": "Pred. Analytics (P)", "att": 0, "cond": 0, "counted": true}, {"id": "PRJ", "rname": "PROJECT", "type": "PRACTICAL", "short": "Project", "att": 0, "cond": 0, "counted": true}, {"id": "EXT", "rname": "EXTRACURRICULAR", "type": "EXTRA CURRICULAR", "short": "Extracurricular", "att": 0, "cond": 0, "counted": true}], "tt": [{"d": 1, "t": "10:00", "s": "FM"}, {"d": 1, "t": "11:00", "s": "DER"}, {"d": 1, "t": "14:00", "s": "GBF"}, {"d": 1, "t": "15:00", "s": "CV"}, {"d": 2, "t": "10:00", "s": "PAT"}, {"d": 2, "t": "15:00", "s": "MA"}, {"d": 3, "t": "10:00", "s": "FM"}, {"d": 3, "t": "11:00", "s": "DER"}, {"d": 3, "t": "15:00", "s": "LGE"}, {"d": 4, "t": "10:00", "s": "MA"}, {"d": 4, "t": "11:00", "s": "DER"}, {"d": 4, "t": "13:00", "s": "LGE"}, {"d": 4, "t": "14:00", "s": "PRJ"}, {"d": 4, "t": "15:00", "s": "GBF"}, {"d": 5, "t": "10:00", "s": "MA"}, {"d": 5, "t": "11:00", "s": "FM"}, {"d": 5, "t": "13:00", "s": "PAT"}, {"d": 5, "t": "15:00", "s": "CV"}, {"d": 6, "t": "09:00", "s": "CV"}, {"d": 6, "t": "11:00", "s": "LGE"}, {"d": 6, "t": "12:00", "s": "GBF"}], "holidays": [{"from": "2026-12-23", "to": "2027-01-03", "label": "Christmas vacation (reopens Mon 4 Jan)"}, {"from": "2027-01-14", "to": "2027-01-14", "label": "Makara Sankranti"}], "extras": [], "cancels": [], "skips": [], "cue": true, "liveAt": 0}]};
+const SEED={"v": 2, "savedAt": 1, "active": "bba", "profiles": [{"id": "bba", "name": "6BBA B", "asOf": "2026-12-05T11:43", "end": "2027-01-25", "target": 75, "thirdSat": true, "source": "Waiting for live data from CUE", "subjects": [{"id": "CV", "rname": "CORPORATE VALUATION", "type": "THEORY", "short": "Corporate Valuation", "att": 0, "cond": 0, "counted": true}, {"id": "DER", "rname": "DERIVATIVES", "type": "THEORY", "short": "Derivatives", "att": 0, "cond": 0, "counted": true}, {"id": "FM", "rname": "FINANCIAL MODELLING", "type": "THEORY", "short": "Financial Modelling", "att": 0, "cond": 0, "counted": true}, {"id": "GBF", "rname": "GLOBAL BUSINESS FINANCE", "type": "THEORY", "short": "Global Business Finance", "att": 0, "cond": 0, "counted": true}, {"id": "LGE", "rname": "LAW, GOVERNANCE AND ETHICS", "type": "THEORY", "short": "Law, Gov. & Ethics", "att": 0, "cond": 0, "counted": true}, {"id": "MA", "rname": "MANAGEMENT ACCOUNTING", "type": "THEORY", "short": "Mgt Accounting", "att": 0, "cond": 0, "counted": true}, {"id": "PAT", "rname": "PREDICTIVE ANALYTICS IN FINANCE", "type": "THEORY", "short": "Pred. Analytics (T)", "att": 0, "cond": 0, "counted": true}, {"id": "PAP", "rname": "PREDICTIVE ANALYTICS IN FINANCE", "type": "PRACTICAL", "short": "Pred. Analytics (P)", "att": 0, "cond": 0, "counted": true}, {"id": "PRJ", "rname": "PROJECT", "type": "PRACTICAL", "short": "Project", "att": 0, "cond": 0, "counted": true}, {"id": "EXT", "rname": "EXTRACURRICULAR", "type": "EXTRA CURRICULAR", "short": "Extracurricular", "att": 0, "cond": 0, "counted": true}], "tt": [{"d": 1, "t": "10:00", "s": "FM"}, {"d": 1, "t": "11:00", "s": "DER"}, {"d": 1, "t": "14:00", "s": "GBF"}, {"d": 1, "t": "15:00", "s": "CV"}, {"d": 2, "t": "10:00", "s": "PAT"}, {"d": 2, "t": "15:00", "s": "MA"}, {"d": 3, "t": "10:00", "s": "FM"}, {"d": 3, "t": "11:00", "s": "DER"}, {"d": 3, "t": "15:00", "s": "LGE"}, {"d": 4, "t": "10:00", "s": "MA"}, {"d": 4, "t": "11:00", "s": "DER"}, {"d": 4, "t": "13:00", "s": "LGE"}, {"d": 4, "t": "14:00", "s": "PRJ"}, {"d": 4, "t": "15:00", "s": "GBF"}, {"d": 5, "t": "10:00", "s": "MA"}, {"d": 5, "t": "11:00", "s": "FM"}, {"d": 5, "t": "13:00", "s": "PAT"}, {"d": 5, "t": "15:00", "s": "CV"}, {"d": 6, "t": "09:00", "s": "CV"}, {"d": 6, "t": "11:00", "s": "LGE"}, {"d": 6, "t": "12:00", "s": "GBF"}], "holidays": [{"from": "2026-12-23", "to": "2027-01-03", "label": "Christmas vacation (reopens Mon 4 Jan)"}, {"from": "2027-01-14", "to": "2027-01-14", "label": "Makara Sankranti"}], "extras": [], "cancels": [], "skips": [], "cue": true, "liveAt": 0, "calFrom": "6bba-b"}]};
 let S=JSON.parse(JSON.stringify(SEED)),LIVE={};
 let UI={tab:'ov'};try{Object.assign(UI,JSON.parse(localStorage.getItem(UK)||'{}'))}catch(e){}
-let MSG='',ARM='';
+let MSG='',ARM='',BK='';
 let calcDay=null,calcSel=new Set(),projDate=null,showAll=false,LOGD=today(),LOG={},UNDO=null;
 
 const C=()=>S.profiles.find(p=>p.id===S.active)||S.profiles[0];
@@ -58,17 +96,25 @@ function holiday(d,ds){
   if(p.thirdSat&&d.getDay()===6&&Math.ceil(d.getDate()/7)===3)return 'Third Saturday';
   return null;
 }
-function dayList(ds){
-  const p=C(),d=pd(ds),hol=holiday(d,ds);let list=[];
-  if(!hol)for(const e of p.tt)if(+e.d===d.getDay()&&sub(e.s)&&!p.cancels.some(c=>c.date===ds&&(c.s==='ALL'||c.s===e.s)))list.push({ds,t:e.t,s:e.s,key:ds+'|'+e.t+'|'+e.s});
-  for(const x of p.extras)if(x.date===ds&&sub(x.s))for(let i=0;i<(+x.n||1);i++)list.push({ds,t:x.t,s:x.s,ex:1,key:ds+'|'+x.t+'|'+x.s+'|x'+x.id+'.'+i});
+// lookups for one profile, built once per build() instead of rescanning every list for every day
+function index(p){
+  const on=new Set(p.subjects.filter(s=>s.counted).map(s=>s.id)),tt=[[],[],[],[],[],[],[]],kx=new Map(),xs=new Map();
+  for(const e of p.tt)if(on.has(e.s)&&tt[+e.d])tt[+e.d].push(e);
+  for(const c of p.cancels){if(!kx.has(c.date))kx.set(c.date,[]);kx.get(c.date).push(c.s)}
+  for(const x of p.extras)if(on.has(x.s)){if(!xs.has(x.date))xs.set(x.date,[]);xs.get(x.date).push(x)}
+  return{on,tt,kx,xs};
+}
+function dayList(ds,I){
+  const p=C(),d=pd(ds),hol=holiday(d,ds),ix=I||index(p);let list=[];
+  if(!hol){const k=ix.kx.get(ds)||[];for(const e of ix.tt[d.getDay()])if(!k.includes('ALL')&&!k.includes(e.s))list.push({ds,t:e.t,s:e.s,key:ds+'|'+e.t+'|'+e.s})}
+  for(const x of ix.xs.get(ds)||[])for(let i=0;i<Math.min(12,+x.n||1);i++)list.push({ds,t:x.t,s:x.s,ex:1,key:ds+'|'+x.t+'|'+x.s+'|x'+x.id+'.'+i});
   return{hol,list:list.sort((a,b)=>hm(a.t)-hm(b.t))};
 }
 function build(){
-  const p=C(),[aD,aT]=p.asOf.split('T'),aM=hm(aT||'00:00'),days=[];
+  const p=C(),[aD,aT]=p.asOf.split('T'),aM=hm(aT||'00:00'),days=[],I=index(p);
   if(!aD||!p.end)return days;
   for(let d=pd(aD);ymd(d)<=p.end;d.setDate(d.getDate()+1)){
-    const ds=ymd(d);let{hol,list}=dayList(ds);
+    const ds=ymd(d);let{hol,list}=dayList(ds,I);
     if(ds===aD)list=list.filter(c=>hm(c.t)>=aM);
     days.push({ds,hol,list});
   }
@@ -78,12 +124,15 @@ let DAYS=[],FLAT=[];
 function stats(ids,skip,upto){
   const x=X();let a=0,c=0;
   for(const id of ids){const s=sub(id);if(s){a+=+s.att||0;c+=+s.cond||0}}
-  const L=FLAT.filter(k=>ids.includes(k.s)&&(!upto||k.ds<=upto));
+  const want=new Set(ids),L=FLAT.filter(k=>want.has(k.s)&&(!upto||k.ds<=upto));
   const N=L.length,A=L.filter(k=>!skip.has(k.key)).length;
   let need=0;if(c&&a/c<x)need=Math.ceil((x*c-a)/(1-x)-1e-9);
+  // the day the target is reached, counting planned bunks as missed
+  let reach=null;if(need)for(let i=0,aa=a,cc=c;i<N;i++){cc++;if(!skip.has(L[i].key))aa++;if(aa>=x*cc-1e-9){reach=L[i].ds;break}}
   return{a,c,N,A,now:c?a/c:NaN,end:(c+N)?(a+A)/(c+N):NaN,max:(c+N)?(a+N)/(c+N):NaN,
-    safeNow:c&&a/c>=x?Math.floor(a/x-c+1e-9):0,budget:Math.floor(a+N-x*(c+N)+1e-9),planned:N-A,
-    need,reach:need===0?'now':(need<=N?L[need-1].ds:null)};
+    // neither can be more than the classes actually left
+    safeNow:c&&a/c>=x?Math.min(N,Math.floor(a/x-c+1e-9)):0,budget:Math.min(N,Math.floor(a+N-x*(c+N)+1e-9)),planned:N-A,
+    need,reach:!c&&!N?'na':need===0?'now':reach};
 }
 const counted=()=>C().subjects.filter(s=>s.counted).map(s=>s.id);
 const cls=(v,x)=>!isFinite(v)?'':v<x-1e-9?'red':v<x+0.02?'amb':'ok';
@@ -97,39 +146,75 @@ const agoT=t=>{const s=Math.round((Date.now()-t)/1000);return s<60?'just now':s<
 function drawSync(){
   const p=C(),L=LIVE;let t;
   if(!hasBridge())t='Numbers here are kept by hand. For live numbers from CUE, <a href="'+REPO+'#install" style="color:var(--red);font-weight:700">install the extension</a> in this browser.';
+  else if(!p.cue&&p.cueReg)t='Updates from CUE when register no. '+esc(p.cueReg)+' signs in to CUE in this browser. Someone else is signed in now.';
   else if(!p.cue)t='This profile is updated by hand · <button class="sm" data-act="linkcue">Link to CUE</button>';
   else if(L.status&&Date.now()-L.status.at<120000&&L.status.state==='refreshing')t='Fetching from CUE…';
   else if(L.status&&Date.now()-L.status.at<120000&&L.status.state==='error')t='<span class="red">'+esc(/signed-out/.test(L.status.msg)?'CUE signed you out. Sign in again, then refresh.':'CUE didn’t answer. It may be down for maintenance.')+'</span> <button class="sm" data-act="live">Refresh</button>';
-  else if(L.attendance)t='Live from CUE · fetched '+esc(agoT(L.attendance.at))+(L.lastMarked?' · attendance marked up to '+esc(fD(L.lastMarked)):L.cueSync?' · CUE synced '+esc(new Date(L.cueSync).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})):'')+' <button class="sm" data-act="live">Refresh</button>';
+  else if(L.attendance)t='Live from CUE · fetched '+esc(agoT(L.attendance.at))+(markedOk()?' · attendance marked up to '+esc(fD(L.lastMarked)):L.cueSync?' · CUE synced '+esc(new Date(L.cueSync).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})):'')+' <button class="sm" data-act="live">Refresh</button>';
   else t='No live data yet. Sign in to CUE, then <button class="sm" data-act="live">Refresh</button>';
   $('#sync').innerHTML=t;
 }
 // counts cover up to the end of the last day CUE has attendance marked for;
 // CUE's "last synced" time can be later than that, so it is only a fallback
+// lastMarked is only trusted when it came from the same fetch as the counts, and when it is
+// the day CUE last synced, CUE's sync time is used so later classes that day still count as left
+const markedOk=()=>{const m=LIVE.lastMarked,A=LIVE.attendance;return (!LIVE.lastMarkedReg||!A?.reg||LIVE.lastMarkedReg===A.reg)&&typeof m==='string'&&DRE.test(m)&&ymd(pd(m))===m&&(!LIVE.lastMarkedAt||!A||Math.abs(LIVE.lastMarkedAt-A.at)<600000)};
 function liveAsOf(){
-  if(LIVE.lastMarked&&/^\d{4}-\d{2}-\d{2}$/.test(LIVE.lastMarked))return LIVE.lastMarked+'T23:59';
   const t=new Date(LIVE.cueSync||LIVE.attendance?.at||Date.now());
+  if(markedOk()&&LIVE.lastMarked<ymd(t))return LIVE.lastMarked+'T23:59';
   return ymd(t)+'T'+pad(t.getHours())+':'+pad(t.getMinutes());
 }
 // copy the extension's latest CUE numbers into the profile linked to CUE
+// numbers from a CUE account go to that account's profile; a new account gets a profile of its own,
+// so a friend signing in to CUE in this browser never overwrites yours
+function liveProfile(A){
+  const linked=S.profiles.find(q=>q.cue);
+  if(!A.reg)return linked;
+  let p=S.profiles.find(q=>q.cueReg===A.reg);
+  // a profile linked before register numbers were kept: claim it only if these look like its subjects
+  // a profile linked before register numbers were kept is claimed only by numbers that continue its own:
+  // same subjects, nothing held or attended going down, and no more attended than were held since
+  if(!p){const looks=q=>{const had=q.subjects.filter(s=>s.cond>0);if(!had.length)return true;let hit=0,bad=0;
+      for(const r of A.rows){const rn=String(r.name).toUpperCase().replace(/\s+/g,' ').trim(),s=had.find(x=>x.rname===rn&&nt(x.type)===nt(r.type))||matchIn(had,rn,String(r.type));
+        // small corrections (a class removed, leave approved later) are allowed in one subject in four
+        if(!s)continue;hit++;const dc=+r.cond-s.cond,da=+r.att-s.att;if(dc<-2||da<-2||da>dc+2)bad++}
+      return hit>0&&hit*2>=Math.min(had.length,A.rows.length)&&bad<=Math.floor(hit/4)};
+    p=[linked,...S.profiles].find(q=>q&&!q.cueReg&&(q.cue||q.cueOld)&&looks(q));if(p){p.cueReg=A.reg;delete p.cueOld}}
+  if(!p&&(S.dropped||{})[A.reg]>=A.at)return null;
+  if(!p){
+    const base=linked||C(),nm=String(A.name||'').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()).trim();
+    p=fixProfile({id:'p'+uid(),name:nm||'CUE '+A.reg,cueReg:A.reg,asOf:nowLocal(),end:base.end,target:base.target,thirdSat:base.thirdSat,
+      holidays:JSON.parse(JSON.stringify(base.holidays||[])),calFrom:'inherited',subjects:[],tt:[],ttMode:'auto',source:'Live from CUE'});
+    S.profiles.push(p);S.savedAt=Date.now();MSG=`${p.name} signed in to CUE, so their numbers went into a new profile under that name. Your profile is unchanged.`;
+  }
+  if(!p.cue){S.profiles.forEach(q=>{if(q.cue&&!q.cueReg)q.cueOld=true;q.cue=false});p.cue=true;if(S.active===linked?.id)S.active=p.id}
+  return p;
+}
 function applyLive(){
-  const A=LIVE.attendance,p=S.profiles.find(q=>q.cue);
-  if(!A||!A.rows?.length||!p)return false;
-  if((p.liveAt||0)>=A.at){const a=liveAsOf();if(a&&a!==p.asOf){p.asOf=a;return true}return false}
+  const A=LIVE.attendance;
+  if(!A||!A.rows?.length)return false;
+  const n0=S.profiles.length,p=liveProfile(A);if(!p)return false;const fresh=S.profiles.length>n0;
+  if((p.liveAt||0)>=A.at){
+    // same fetch as before: only follow a change in CUE's marked day, never undo a hand edit of "as of"
+    const mk=markedOk()?LIVE.lastMarked:'',a=liveAsOf();
+    if(p.liveMarked===undefined){p.liveMarked=mk;return true}
+    if(mk!==(p.liveMarked||'')&&a!==p.asOf){p.asOf=a;p.liveMarked=mk;return true}
+    return false}
   const nt=s=>String(s).toUpperCase().replace(/\s/g,''),added=[],seen=new Set(),off=[];
   for(const r of A.rows){
     const rn=String(r.name).toUpperCase().replace(/\s+/g,' ').trim(),ty=String(r.type).toUpperCase();
-    let s=p.subjects.find(x=>x.rname===rn&&nt(x.type)===nt(ty));
-    if(!s){const c=p.subjects.filter(x=>x.rname===rn);if(c.length===1)s=c[0]}
+    // a subject takes one CUE row only, so Theory and Practical of one course stay apart
+    let s=p.subjects.find(x=>!seen.has(x.id)&&x.rname===rn&&nt(x.type)===nt(ty));
+    if(!s){const c=p.subjects.filter(x=>!seen.has(x.id)&&x.rname===rn);if(c.length===1&&!A.rows.some(o=>o!==r&&String(o.name).toUpperCase().replace(/\s+/g,' ').trim()===rn&&nt(o.type)===nt(c[0].type)))s=c[0]}
     if(!s){const m=matchIn(p.subjects.filter(x=>!seen.has(x.id)),rn,ty);if(m&&nz(m.rname)!==''&&!A.rows.some(o=>o!==r&&String(o.name).toUpperCase().replace(/\s+/g,' ').trim()===m.rname))s=m}
     if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:true};p.subjects.push(s);added.push(s.short)}
-    s.att=r.att;s.cond=Math.max(r.cond,r.att);s.counted=true;s.live=true;if(r.code)s.code=r.code;seen.add(s.id);
+    s.att=Math.max(0,+r.att||0);s.cond=Math.max(+r.cond||0,s.att);s.counted=true;s.live=true;if(r.code)s.code=r.code;seen.add(s.id);
   }
   // a row CUE no longer reports (an old hand-entered one) stays visible but stops counting
   for(const s of p.subjects)if(!seen.has(s.id)){if(s.counted)off.push(s.short);s.counted=false;s.live=false}
-  p.asOf=liveAsOf();
+  p.asOf=liveAsOf();p.liveMarked=markedOk()?LIVE.lastMarked:'';
   p.source='Live from CUE';p.liveAt=A.at;
-  if(added.length)MSG='New from CUE: '+added.join(', ')+'. Give them timetable slots if they meet weekly.';
+  if(added.length&&!fresh)MSG=(MSG?MSG+' ':'')+'New from CUE: '+added.join(', ')+'. Give them timetable slots if they meet weekly.';
   if(off.length)MSG=(MSG?MSG+' ':'')+'Not on CUE any more, so no longer counted: '+off.join(', ')+'.';
   return true;
 }
@@ -157,11 +242,12 @@ function rOv(){
   const facts=[[O.safeNow,`classes you can bunk in a row from now and still be at ${p.target}%`],
     [left,`spare bunks before term end to finish at ${p.target}%`+(O.planned?` (after the ${O.planned} in your plan)`:'')],
     [isFinite(O.end)?(O.end*100).toFixed(1)+'%':'—','at term end'+(O.planned?' with your plan':' if you attend everything')]];
-  const al=[];
-  if(O.now<x)al.push(O.reach?`Overall is below ${p.target}%: attend <b>${O.need}</b> in a row and you get there on <b>${esc(fD(O.reach))}</b>.`:`Overall can't reach ${p.target}% by term end; the best you can do is ${P(O.max)}.`);
-  for(const id of ids){const s=stats([id],skip);if(s.c&&s.max<x)al.push(`<b>${esc(nm(id))}</b> can't reach ${p.target}% by term end on the timetable; the best is ${P(s.max)}. Ask about extra classes, then add them in Timetable.`)}
+  const al=[],noSlot=DAYS.some(d=>!d.hol)?ids.filter(id=>stats([id],skip).N===0&&sub(id).cond>0&&!/EXTRA/i.test(sub(id).type)):[];
+  if(noSlot.length)al.push(`<b>${noSlot.map(id=>esc(nm(id))).join(', ')}</b> ${noSlot.length>1?'have':'has'} no classes in the timetable, so ${noSlot.length>1?'they are':'it is'} projected as if no more classes happen, and the overall projection is too low. Add ${noSlot.length>1?'their':'its'} slots in Timetable.`);
+  if(O.now<x)al.push(O.reach?`Overall is below ${esc(p.target)}%: attend <b>${O.need}</b> in a row and you get there on <b>${esc(fD(O.reach))}</b>.`:`Overall can't reach ${p.target}% by term end${noSlot.length?' on the current timetable':''}; the best you can do is ${P(O.max)}.`);
+  for(const id of ids){const s=stats([id],skip);if(s.c&&s.max<x&&!noSlot.includes(id))al.push(`<b>${esc(nm(id))}</b> can't reach ${p.target}% by term end on the timetable; the best is ${P(s.max)}. Ask about extra classes, then add them in Timetable.`)}
   const rows=[...ids,'__all'].map(id=>{const L=id==='__all',s=L?O:stats([id],skip),spare=s.budget-s.planned;
-    return `<tr style="${L?'font-weight:800;border-top:2px solid var(--ink)':''}"><td>${L?'Overall':esc(nm(id))}${L?'':`<div class="meter"><i style="width:${Math.min(100,(s.now||0)*100)}%"></i><b style="left:${p.target}%"></b></div>`}</td><td class="num ${cls(s.now,x)}">${P(s.now)}<br><span class="lbl">${s.a}/${s.c}</span></td><td class="num">${s.safeNow}</td><td class="num ${spare<0?'red':''}">${s.max<x?'—':spare}${s.planned?`<br><span class="lbl">${s.planned} planned</span>`:''}</td><td class="num">${s.need===0?'—':s.need}</td><td class="num ${s.reach?'':'red'}">${s.reach==='now'?'Already':s.reach?esc(fD(s.reach)):'Not by end'}</td><td class="num ${cls(s.end,x)}">${P(s.end)}</td></tr>`}).join('');
+    return `<tr style="${L?'font-weight:800;border-top:2px solid var(--ink)':''}"><td>${L?'Overall':esc(nm(id))}${L?'':`<div class="meter"><i style="width:${Math.min(100,(s.now||0)*100)}%"></i><b style="left:${+p.target}%"></b></div>`}</td><td class="num ${cls(s.now,x)}">${P(s.now)}<br><span class="lbl">${s.a}/${s.c}</span></td><td class="num">${s.safeNow}</td><td class="num ${spare<0?'red':''}">${!(s.max>=x)?'—':spare}${s.planned?`<br><span class="lbl">${s.planned} planned</span>`:''}</td><td class="num">${s.need===0?'—':s.need}</td><td class="num ${s.reach||noSlot.includes(id)?'':'red'}">${s.reach==='na'?'—':s.reach==='now'?'Already':s.reach?esc(fD(s.reach)):noSlot.includes(id)?'No slots':'Not by end'}</td><td class="num ${cls(s.end,x)}">${P(s.end)}</td></tr>`}).join('');
   if(!projDate||projDate>p.end||projDate<p.asOf.slice(0,10)){const d=new Date();d.setDate(d.getDate()+14);projDate=ymd(d)>p.end?p.end:ymd(d)}
   const prow=[...ids.map(id=>({n:nm(id),s:stats([id],skip,projDate)})),{n:'Overall',s:stats(ids,skip,projDate),o:1}];
   $('#main').innerHTML=`<section style="margin-top:22px"><div class="hero"><div><div class="lbl">Overall right now</div><div class="big num ${cls(O.now,x)}">${isFinite(O.now)?esc((O.now*100).toFixed(2))+'<small>%</small>':'—'}</div><div class="lbl" style="margin-top:10px">${O.a} attended of ${O.c} conducted · ${esc(p.source||'')}</div>${cueLine(p,O)}</div>
@@ -170,13 +256,13 @@ function rOv(){
   <h2>Subjects</h2><p class="sub">Each subject needs the target on its own, as well as overall. "Bunk now" is how many of that subject you can miss in a row from now and stay at the target. "Spare by term end" is how many you can miss in total and still finish at it, if you attend the rest.</p>
   <table class="stack"><thead><tr><th>Subject</th><th>Now</th><th>Bunk now</th><th>Spare by term end</th><th>Need in a row</th><th>Reaches target</th><th>Term end</th></tr></thead><tbody>${rows}</tbody></table>
   <h2>Where will I be on…</h2><p class="sub">Attendance at the end of a chosen day, if you attend every class except those in your plan.</p>
-  <div class="row"><input type="date" id="pdate" value="${projDate}" min="${p.asOf.slice(0,10)}" max="${p.end}"><button class="sm" data-act="pq" data-v="7">+1 week</button><button class="sm" data-act="pq" data-v="end">Term end</button><span class="lbl">${FLAT.filter(c=>c.ds<=projDate).length} classes between now and then</span></div>
+  <div class="row"><input type="date" id="pdate" value="${esc(projDate)}" min="${esc(p.asOf.slice(0,10))}" max="${esc(p.end)}"><button class="sm" data-act="pq" data-v="7">+1 week</button><button class="sm" data-act="pq" data-v="end">Term end</button><span class="lbl">${FLAT.filter(c=>c.ds<=projDate).length} classes between now and then</span></div>
   <table class="stack" style="margin-top:14px"><thead><tr><th>Subject</th><th>Now</th><th>On ${esc(fD(projDate))}</th><th>Attended / conducted</th></tr></thead><tbody>${prow.map(r=>`<tr style="${r.o?'font-weight:800;border-top:2px solid var(--ink)':''}"><td>${esc(r.n)}</td><td class="num ${cls(r.s.now,x)}">${P(r.s.now)}</td><td class="num ${cls(r.s.end,x)}">${P(r.s.end)}</td><td class="num">${r.s.a+r.s.A} / ${r.s.c+r.s.N}</td></tr>`).join('')}</tbody></table>`;
 }
 
 // ---------- can I bunk ----------
 function rBunk(){
-  const p=C(),dates=DAYS.filter(d=>d.list.length).map(d=>d.ds);
+  const p=C(),td=today(),dates=DAYS.filter(d=>d.list.length&&d.ds>=td).map(d=>d.ds);
   if(!dates.includes(calcDay)){calcDay=dates[0]||null;calcSel=new Set()}
   const day=DAYS.find(d=>d.ds===calcDay);
   const list=day?day.list.map(c=>{const inP=p.skips.includes(c.key);return `<label><input type="checkbox" data-ck="${esc(c.key)}" ${calcSel.has(c.key)||inP?'checked':''} ${inP?'disabled':''}><span class="t num">${fT(c.t)}</span><span>${esc(nm(c.s))}${c.ex?' <span class="lbl">(extra)</span>':''}${inP?' <span class="lbl">(in plan)</span>':''}</span></label>`}).join(''):'<p class="lbl">No classes left before term end.</p>';
@@ -186,7 +272,7 @@ function rBunk(){
   verdict();
 }
 function verdict(){
-  const p=C(),x=X(),sel=[...calcSel].filter(k=>FLAT.some(c=>c.key===k));
+  const p=C(),x=X(),keys=new Set(FLAT.map(c=>c.key)),sel=[...calcSel].filter(k=>keys.has(k));
   if(!calcDay||!sel.length){$('#cres').innerHTML='<div class="lbl">Verdict</div><div class="verdict">Tick a class to check</div><p class="lbl">The verdict checks every subject you’d skip, plus your overall.</p>';return}
   const base=new Set(p.skips),skip=new Set([...p.skips,...sel]),aff=[...new Set(FLAT.filter(c=>sel.includes(c.key)).map(c=>c.s))].filter(id=>sub(id)?.counted);
   const rows=aff.map(id=>({n:nm(id),b:stats([id],base),d:stats([id],skip,calcDay),e:stats([id],skip)}));
@@ -207,14 +293,16 @@ function rPlan(){
   const p=C(),skip=new Set(p.skips),ids=counted(),x=X();let a=0,c=0;
   for(const id of ids){const s=sub(id);a+=+s.att||0;c+=+s.cond||0}
   const lim=showAll?Infinity:21;let shown=0,out=[];
+  const td=today();
   for(const d of DAYS){
-    if(shown>=lim)break;shown++;
+    if(shown>=lim)break;
     for(const k of d.list)if(ids.includes(k.s)){c++;if(!skip.has(k.key))a++}
-    const dd=pd(d.ds);if(d.hol&&dd.getDay()===0)continue;
+    if(d.ds<td)continue;shown++;
+    const dd=pd(d.ds);if(d.hol&&dd.getDay()===0&&!d.list.length)continue;
     const all=d.list.length&&d.list.every(k=>skip.has(k.key));
-    out.push(`<div class="day ${d.hol?'hol':''}"><div class="d">${DOW[dd.getDay()]} ${dd.getDate()}<span>${MON[dd.getMonth()]}</span>${d.list.length?`<button class="sm" data-act="bday" data-d="${d.ds}">${all?'Attend day':'Bunk day'}</button>`:''}</div><div class="chips">${d.hol?esc(d.hol):d.list.length?d.list.map(k=>`<button class="chip ${skip.has(k.key)?'skip':''} ${k.ex?'ex':''}" data-key="${esc(k.key)}" aria-pressed="${skip.has(k.key)}"><i>${fT(k.t)}</i>${esc(nm(k.s))}</button>`).join(''):'<span class="lbl">No classes left</span>'}</div><div class="p num ${cls(c?a/c:NaN,x)}">${d.list.length?P(c?a/c:NaN):''}</div></div>`);
+    out.push(`<div class="day ${d.hol?'hol':''}"><div class="d">${DOW[dd.getDay()]} ${dd.getDate()}<span>${MON[dd.getMonth()]}</span>${d.list.length?`<button class="sm" data-act="bday" data-d="${d.ds}">${all?'Attend day':'Bunk day'}</button>`:''}</div><div class="chips">${d.hol&&!d.list.length?esc(d.hol):d.list.length?d.list.map(k=>`<button class="chip ${skip.has(k.key)?'skip':''} ${k.ex?'ex':''}" data-key="${esc(k.key)}" aria-pressed="${skip.has(k.key)}"><i>${fT(k.t)}</i>${esc(nm(k.s))}</button>`).join(''):'<span class="lbl">No classes left</span>'}</div><div class="p num ${cls(c?a/c:NaN,x)}">${d.list.length?P(c?a/c:NaN):''}</div></div>`);
   }
-  const n=p.skips.filter(k=>FLAT.some(c=>c.key===k)).length;
+  const keys=new Set(FLAT.map(c=>c.key)),n=p.skips.filter(k=>keys.has(k)).length;
   $('#main').innerHTML=`<h2>Planner</h2><p class="sub">Tap a class to mark it as a planned bunk (red), or bunk a whole day at once. Every number on the board assumes you attend the rest. Dashed boxes are extra classes. The right column is your overall % at the end of each day.</p>
   <div class="row"><button class="sm" data-act="more">${showAll?'Show the next 3 weeks':'Show all days to term end'}</button><button class="sm" data-act="clearplan">Clear plan</button><span class="lbl">${n?n+' planned bunks':'No bunks planned'}</span></div><div style="margin-top:10px">${out.join('')}</div>`;
 }
@@ -235,7 +323,7 @@ function rUpd(){
   <div id="umsg" style="margin-top:10px;font-weight:600"></div>
 
   <h2>Mark a day</h2><p class="sub">Log what happened in class without waiting for the report. Classes before the "as of" time start on Skip so nothing is counted twice.</p>
-  <div class="row"><label class="lbl" for="logd">Day</label><input type="date" id="logd" value="${LOGD}"></div>
+  <div class="row"><label class="lbl" for="logd">Day</label><input type="date" id="logd" value="${esc(LOGD)}" max="${today()}"></div>
   ${hol?`<p class="lbl">${esc(hol)}. If a class was held anyway, add it as an extra class in Timetable.</p>`:''}
   ${list.length?`<table style="margin-top:10px"><tbody>${list.map(e=>`<tr><td>${esc(nm(e.s))}<div class="lbl">${fT(e.t)}${e.ex?' · extra':''}</div></td><td><span class="seg">${[['p','Present'],['a','Absent'],['c','Skip']].map(([v,t])=>`<button class="${LOG[e.key]===v?'on':''}" data-act="st" data-k="${esc(e.key)}" data-v="${v}">${t}</button>`).join('')}</span></td></tr>`).join('')}</tbody></table>
   <div class="row" style="margin-top:12px"><button class="pri" data-act="apply">Add to my counts</button>${UNDO?'<button data-act="undo">Undo last</button>':''}</div>`:'<p class="lbl">No classes on this day.</p>'}
@@ -243,7 +331,7 @@ function rUpd(){
   <h2>Counts by subject</h2><p class="sub">Edit numbers directly if needed. "Name on report" is how the PDF names the subject, so imports land in the right row. Untick "Counts" for things like Mentoring.</p>
   <div class="scroll"><table><thead><tr><th>Subject</th><th style="text-align:left">Name on report · type</th><th>Attended</th><th>Conducted</th><th>Counts</th><th></th></tr></thead><tbody>${p.subjects.map(s=>`<tr><td><input value="${esc(s.short)}" data-sub="${esc(s.id)}" data-f="short" aria-label="Short name" style="width:13em"></td><td style="text-align:left"><input value="${esc(s.rname)}" data-sub="${esc(s.id)}" data-f="rname" aria-label="Name on report" style="width:15em"> <input value="${esc(s.type)}" data-sub="${esc(s.id)}" data-f="type" aria-label="Type" style="width:8em"></td><td><input type="number" min="0" style="width:80px" data-sub="${esc(s.id)}" data-f="att" value="${+s.att||0}" aria-label="Attended"></td><td><input type="number" min="0" style="width:80px" data-sub="${esc(s.id)}" data-f="cond" value="${+s.cond||0}" aria-label="Conducted"></td><td><input type="checkbox" style="width:22px;height:22px;min-height:0" data-sub="${esc(s.id)}" data-f="counted" ${s.counted?'checked':''} aria-label="Counts"></td><td><button class="sm" data-act="sdel" data-id="${esc(s.id)}">${ARM==='S'+s.id?'Tap to confirm':'Remove'}</button></td></tr>`).join('')}</tbody></table></div>
   <div class="form" style="margin-top:12px"><label class="lbl">Short name<input id="ns"></label><label class="lbl">Name on report<input id="nr"></label><label class="lbl">Type<select id="nt"><option>THEORY</option><option>PRACTICAL</option><option>EXTRA CURRICULAR</option></select></label><label class="lbl">Attended<input id="na" type="number" min="0" value="0"></label><label class="lbl">Conducted<input id="nc" type="number" min="0" value="0"></label><button class="pri" data-act="sadd">Add subject</button></div>
-  <div class="row" style="margin-top:16px"><label class="lbl" for="asof">Counts are as of</label><input type="datetime-local" id="asof" value="${p.asOf}"></div>`;
+  <div class="row" style="margin-top:16px"><label class="lbl" for="asof">Counts are as of</label><input type="datetime-local" id="asof" value="${esc(p.asOf)}"></div>`;
 }
 const norm=s=>String(s).toUpperCase().replace(/\s+/g,' ').trim(),nt=s=>norm(s).replace(/\s/g,'');
 function parseReport(text,fname){
@@ -252,12 +340,12 @@ function parseReport(text,fname){
   let m,rows=[];
   while((m=re.exec(flat)))rows.push({name:norm(m[2]),type:norm(m[3]),cond:+m[4],att:+m[5]});
   if(!rows.length)return'Couldn’t find any subject rows in that. Is it the Attendance Report from KP?';
-  let upd=0,added=[];
+  let upd=0,added=[];const used=new Set();
   for(const r of rows){
-    let s=p.subjects.find(x=>norm(x.rname)===r.name&&nt(x.type)===nt(r.type));
-    if(!s){const c=p.subjects.filter(x=>norm(x.rname)===r.name);if(c.length===1)s=c[0]}
+    let s=p.subjects.find(x=>!used.has(x.id)&&norm(x.rname)===r.name&&nt(x.type)===nt(r.type));
+    if(!s){const c=p.subjects.filter(x=>!used.has(x.id)&&norm(x.rname)===r.name);if(c.length===1&&!rows.some(o=>o!==r&&o.name===r.name&&nt(o.type)===nt(c[0].type)))s=c[0]}
     if(!s){s={id:'S'+uid(),rname:r.name,type:r.type,short:r.name.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:true};p.subjects.push(s);added.push(s.short)}
-    s.att=r.att;s.cond=Math.max(r.cond,r.att);upd++;
+    s.att=r.att;s.cond=Math.max(r.cond,r.att);used.add(s.id);upd++;
   }
   const fm=/(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(fname||'');
   p.asOf=fm?`${fm[1]}-${fm[2]}-${fm[3]}T${fm[4]}:${fm[5]}`:nowLocal();
@@ -271,12 +359,12 @@ function opts(sel,all){return (all?`<option value="ALL">All classes that day</op
 // ---------- class timetables ----------
 // Picked automatically from the class and section CUE reports (e.g. "6BBA B BYC").
 const PRESETS=[
- {id:'6bba-b',name:'6BBA B',match:/B\.?\s?B\.?\s?A\.?\s*B\d?\b/i,end:'2027-01-25',thirdSat:true,
+ {id:'6bba-b',name:'6BBA B',match:/(^|[^0-9])6\s*B\.?\s?B\.?\s?A\.?\s*B\d?\b/i,end:'2027-01-25',thirdSat:true,
   holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation (reopens Mon 4 Jan)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'}],
   subjects:{FM:['FINANCIAL MODELLING','THEORY'],DER:['DERIVATIVES','THEORY'],GBF:['GLOBAL BUSINESS FINANCE','THEORY'],CV:['CORPORATE VALUATION','THEORY'],
    PAT:['PREDICTIVE ANALYTICS IN FINANCE','THEORY'],MA:['MANAGEMENT ACCOUNTING','THEORY'],LGE:['LAW, GOVERNANCE AND ETHICS','THEORY'],PRJ:['PROJECT','PRACTICAL']},
   tt:'1 10:00 FM|1 11:00 DER|1 14:00 GBF|1 15:00 CV|2 10:00 PAT|2 15:00 MA|3 10:00 FM|3 11:00 DER|3 15:00 LGE|4 10:00 MA|4 11:00 DER|4 13:00 LGE|4 14:00 PRJ|4 15:00 GBF|5 10:00 MA|5 11:00 FM|5 13:00 PAT|5 15:00 CV|6 09:00 CV|6 11:00 LGE|6 12:00 GBF'},
- {id:'6bcom-afa',name:'VI BCOM AFA',match:/B\.?\s?COM.*AFA/i,end:'2027-03-05',thirdSat:true,
+ {id:'6bcom-afa',name:'VI BCOM AFA',match:/(^|[^A-Z])(VI|6)\s*B\.?\s?COM.*AFA/i,end:'2027-03-05',thirdSat:true,
   holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation'},{from:'2027-01-04',to:'2027-01-09',label:'Mid-sem exams (no classes)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'},{from:'2027-01-26',to:'2027-01-26',label:'Republic Day'},{from:'2027-03-06',to:'2027-03-06',label:'Maha Shivaratri'}],
   subjects:{BF:['BEHAVIOURAL FINANCE','THEORY'],DLN:['DEEP LEARNING AND NATURAL LANGUAGE PROCESSING','THEORY'],DMHA:['DIGITAL MARKETING AND HUMAN RESOURCES APPLICATIONS','THEORY'],
    RMD:['RISK MANAGEMENT & DERIVATIVES','THEORY'],TL:['TAXATION LAWS -II','THEORY'],MEN:['MENTORING','THEORY']},
@@ -298,26 +386,30 @@ function matchIn(subs,text,type,inner){
     if(v>ts){ts=v;top=s}}
   return ts>=1.5?top:null;
 }
-const presetFor=label=>PRESETS.find(x=>x.match.test(String(label||'')))||null;
+function presetFor(label){return PRESETS.find(x=>x.match.test(String(label||'')))||null}
 // put a class timetable on a profile; subjects are matched by name, missing ones added
 function usePreset(p,pr,full){
   const map={};
   for(const [k,[rn,ty]] of Object.entries(pr.subjects)){
     let s=matchIn(p.subjects,rn,ty);
-    if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:true};p.subjects.push(s)}
+    if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:!(p.cue&&LIVE.attendance?.rows?.length)};p.subjects.push(s)}
     map[k]=s.id;
   }
   p.tt=pr.tt.split('|').map(x=>{const[d,t,k]=x.split(' ');return{d:+d,t,s:map[k]}});
-  if(full){p.end=pr.end;p.thirdSat=pr.thirdSat;p.holidays=JSON.parse(JSON.stringify(pr.holidays))}
+  // the class calendar only fills a profile that has none yet; holidays and term end set by hand are kept
+  // the class calendar replaces a calendar only while it is empty, borrowed from another profile, or still an untouched preset calendar;
+  // holidays, term end or third-Saturday set by hand are kept
+  if(full&&(!p.holidays.length||p.calFrom==='inherited'||calOf(p)===calOf(PRESETS.find(x=>x.id===p.calFrom)))){p.holidays=JSON.parse(JSON.stringify(pr.holidays));p.end=pr.end;p.thirdSat=pr.thirdSat;p.calFrom=pr.id}
   p.preset=pr.id;
 }
 // automatic mode: follow the class CUE reports for the profile linked to CUE
 function applyClass(){
   const p=S.profiles.find(q=>q.cue);if(!p||(p.ttMode||'auto')!=='auto')return false;
+  const A=LIVE.attendance;if(A?.reg&&p.cueReg&&LIVE.cueClassReg!==A.reg)return false;
   const pr=presetFor(LIVE.cueClass);if(!pr)return false;
   const first=p.preset!==pr.id,before=JSON.stringify(p.tt);
   usePreset(p,pr,first);
-  if(first)MSG=`Timetable set to ${pr.name}, matching your CUE class (${LIVE.cueClass}).`;
+  if(first)MSG=(MSG?MSG+' ':'')+`Timetable set to ${pr.name}, matching the CUE class (${LIVE.cueClass}).`;
   return first||before!==JSON.stringify(p.tt);
 }
 // ---------- timetable import ----------
@@ -332,7 +424,7 @@ async function importFile(f){
     const r=await TTImport.readFile(f);
     if(r.error){MSG=r.error;IMP=null;render();return}
     const names=[...new Set(r.items.map(x=>x.subj))].map(text=>({text,to:guessSubject(text)}));
-    IMP={...r,names,file:f.name};
+    IMP={...r,names,file:f.name,pid:C().id};
   }catch(e){MSG='Couldn’t read that file: '+(e.message||e);IMP=null}
   render();
 }
@@ -353,7 +445,7 @@ function impHTML(){
   <div class="row" style="margin-top:14px"><button class="pri" data-act="ttapply">Replace my timetable with this</button><button data-act="ttcancel">Cancel</button></div></div>`;
 }
 function applyImport(){
-  const P=C(),map={};
+  const P=C(),map={};if(IMP.pid&&IMP.pid!==P.id){IMP=null;render();return}
   for(const n of IMP.names){
     if(n.to==='__skip')continue;
     if(n.to==='__new'){
@@ -377,10 +469,10 @@ function rTT(){
   const p=C(),f0=p.subjects[0]?.id||'';
   const lst=(arr,f,del)=>arr.length?arr.map((o,i)=>`<div class="tr">${f(o)}<button class="sm" data-act="${del}" data-i="${i}" aria-label="Remove">✕</button></div>`).join(''):'<p class="lbl">None yet.</p>';
   $('#main').innerHTML=`<h2>Weekly timetable</h2>${modeHTML(p)}${impHTML()}<div style="height:18px"></div><p class="sub">Only classes that count toward attendance need to be here. Each row is a one-hour slot for ${esc(p.name)}.</p>
-  <div class="ttg">${[1,2,3,4,5,6].map(d=>`<div><h3>${DAYN[d]}</h3>${p.tt.map((e,i)=>({e,i})).filter(o=>+o.e.d===d).sort((a,b)=>hm(a.e.t)-hm(b.e.t)).map(({e,i})=>`<div class="tr"><input type="time" value="${esc(e.t)}" data-tt="${i}" data-f="t" aria-label="Start time"><select data-tt="${i}" data-f="s" aria-label="Subject">${opts(e.s)}</select><button class="sm" data-act="ttdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}<button class="sm" data-act="ttadd" data-d="${d}">+ Add class</button></div>`).join('')}</div>
+  <div class="ttg">${[1,2,3,4,5,6,...(p.tt.some(e=>+e.d===0)?[0]:[])].map(d=>`<div><h3>${DAYN[d]}</h3>${p.tt.map((e,i)=>({e,i})).filter(o=>+o.e.d===d).sort((a,b)=>hm(a.e.t)-hm(b.e.t)).map(({e,i})=>`<div class="tr"><input type="time" value="${esc(e.t)}" data-tt="${i}" data-f="t" aria-label="Start time"><select data-tt="${i}" data-f="s" aria-label="Subject">${opts(e.s)}</select><button class="sm" data-act="ttdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}<button class="sm" data-act="ttadd" data-d="${d}">+ Add class</button></div>`).join('')}</div>
   <h2>Extra classes</h2><p class="sub">Classes taken on top of the timetable. They count in every projection and can be planned as bunks.</p>
   <div class="lst">${lst(p.extras,o=>`<span>${esc(fD(o.date))}</span><span>${fT(o.t)}</span><span>${esc(nm(o.s))}</span><span>${+o.n||1} hr</span>`,'xdel')}</div>
-  <div class="form"><label class="lbl">Date<input type="date" id="xd" value="${today()}"></label><label class="lbl">Start<input type="time" id="xt" value="16:00"></label><label class="lbl">Subject<select id="xs">${opts(f0)}</select></label><label class="lbl">Hours<input type="number" id="xn" value="1" min="1" max="6"></label><button class="pri" data-act="xadd">Add extra class</button></div>
+  <div class="form"><label class="lbl">Date<input type="date" id="xd" value="${today()}"></label><label class="lbl">Start<input type="time" id="xt" value="16:00"></label><label class="lbl">Subject<select id="xs">${opts(f0)}</select></label><label class="lbl">Hours<input type="number" id="xn" value="1" min="1" max="12"></label><button class="pri" data-act="xadd">Add extra class</button></div>
   <h2>Cancelled classes</h2><p class="sub">A class (or a whole day) that won't happen. It's removed from what's left to attend.</p>
   <div class="lst">${lst(p.cancels,o=>`<span>${esc(fD(o.date))}</span><span>${o.s==='ALL'?'All classes':esc(nm(o.s))}</span><span class="lbl">${esc(o.label||'')}</span>`,'kdel')}</div>
   <div class="form"><label class="lbl">Date<input type="date" id="kd" value="${today()}"></label><label class="lbl">Subject<select id="ks">${opts('ALL',true)}</select></label><label class="lbl">Reason<input id="kl" placeholder="Optional"></label><button class="pri" data-act="kadd">Add cancellation</button></div>
@@ -388,13 +480,13 @@ function rTT(){
   <div class="lst">${lst(p.holidays,o=>`<span>${esc(fD(o.from))}${o.to&&o.to!==o.from?' – '+esc(fD(o.to)):''}</span><span>${esc(o.label||'')}</span>`,'hdel')}</div>
   <div class="form"><label class="lbl">From<input type="date" id="hf"></label><label class="lbl">To<input type="date" id="ht"></label><label class="lbl">Label<input id="hl" placeholder="Holiday"></label><button class="pri" data-act="hadd">Add holiday</button></div>
   <div class="row" style="margin-top:18px"><label class="row"><input type="checkbox" id="thirdsat" style="width:22px;height:22px;min-height:0" ${p.thirdSat?'checked':''}> Third Saturday of every month is a holiday</label></div>
-  <div class="row" style="margin-top:10px"><label class="lbl" for="enddate">Last day of classes</label><input type="date" id="enddate" value="${p.end}"></div>`;
+  <div class="row" style="margin-top:10px"><label class="lbl" for="enddate">Last day of classes</label><input type="date" id="enddate" value="${esc(p.end)}"></div>`;
 }
 
 // ---------- profiles ----------
 function rProf(){
   $('#main').innerHTML=`<h2>Profiles</h2><p class="sub">One profile per register: yours, a friend's, another class. Each keeps its own counts, timetable, holidays, target and bunk plan. The profile linked to CUE takes the live numbers from your CUE sign-in.</p>
-  <table class="stack"><thead><tr><th>Name</th><th>Now</th><th>CUE</th><th></th></tr></thead><tbody>${S.profiles.map(q=>{let a=0,c=0;q.subjects.filter(s=>s.counted).forEach(s=>{a+=+s.att;c+=+s.cond});return `<tr><td><input value="${esc(q.name)}" data-pn="${esc(q.id)}" aria-label="Profile name"></td><td class="num">${c?(a/c*100).toFixed(2)+'%':'—'} <span class="lbl">${a}/${c}</span></td><td>${q.cue?'<b>Linked</b>':`<button class="sm" data-act="linkcue" data-id="${esc(q.id)}">Link</button>`}</td><td><div class="row" style="justify-content:flex-end">${q.id===S.active?'<span class="lbl">In use</span>':`<button class="sm" data-act="puse" data-id="${esc(q.id)}">Use</button>`}${S.profiles.length>1?`<button class="sm" data-act="pdel" data-id="${esc(q.id)}">${ARM==='P'+q.id?'Tap to confirm':'Delete'}</button>`:''}</div></td></tr>`}).join('')}</tbody></table>
+  <table class="stack"><thead><tr><th>Name</th><th>Now</th><th>CUE</th><th></th></tr></thead><tbody>${S.profiles.map(q=>{let a=0,c=0;q.subjects.filter(s=>s.counted).forEach(s=>{a+=+s.att;c+=+s.cond});return `<tr><td><input value="${esc(q.name)}" data-pn="${esc(q.id)}" aria-label="Profile name"></td><td class="num">${c?(a/c*100).toFixed(2)+'%':'—'} <span class="lbl">${a}/${c}</span></td><td>${q.cue?'<b>Linked</b>':(q.cueReg?`<span class="lbl">Own sign-in (${esc(q.cueReg)})</span> `:'')+`<button class="sm" data-act="linkcue" data-id="${esc(q.id)}">${ARM==='R'+q.id||ARM==='L'+q.id?'Tap to confirm':'Link'}</button>`}</td><td><div class="row" style="justify-content:flex-end">${q.id===S.active?'<span class="lbl">In use</span>':`<button class="sm" data-act="puse" data-id="${esc(q.id)}">Use</button>`}${S.profiles.length>1?`<button class="sm" data-act="pdel" data-id="${esc(q.id)}">${ARM==='P'+q.id?'Tap to confirm':'Delete'}</button>`:''}</div></td></tr>`}).join('')}</tbody></table>
   <div class="form" style="margin-top:12px"><label class="lbl">New profile name<input id="np" placeholder="e.g. Alok"></label><label class="lbl">Start from<select id="npf"><option value="copy">Copy of ${esc(C().name)} (counts at zero)</option><option value="blank">Blank</option></select></label><button class="pri" data-act="padd">Create profile</button></div>
   <h2>Backup</h2><p class="sub">Copy this text to keep a backup or move your board to another browser. To bring over the profiles from the Attendance Board page on Claude, copy its backup from its Profiles tab and load it here. A single profile in the old tracker's format is added as a new profile.</p>
   <textarea id="bk">${esc(JSON.stringify(S))}</textarea><div class="row" style="margin-top:8px"><button data-act="copy">Copy</button><button data-act="load">Load pasted backup</button></div>`;
@@ -408,13 +500,13 @@ document.addEventListener('click',e=>{
   if(b.dataset.tab){UI.tab=b.dataset.tab;try{localStorage.setItem(UK,JSON.stringify(UI))}catch(x){}ARM='';render();scrollTo(0,0);return}
   if(b.dataset.key){const k=b.dataset.key,i=p.skips.indexOf(k);i<0?p.skips.push(k):p.skips.splice(i,1);save();return}
   const a=b.dataset.act,i=+b.dataset.i,id=b.dataset.id;
-  if(a!=='sdel'&&a!=='pdel')ARM='';
+  if(a!=='sdel'&&a!=='pdel'&&a!=='linkcue'&&a!=='load')ARM='';if(a==='linkcue'&&ARM.startsWith('R')&&ARM!=='R'+(id||p.id))ARM='';
   if(a==='tgt'){p.target=+b.dataset.v;save()}
   else if(a==='tttpl'){const u=URL.createObjectURL(new Blob([TTImport.template],{type:'text/csv'}));const l=document.createElement('a');l.href=u;l.download='timetable-template.csv';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
   else if(a==='ttapply'){if(IMP)applyImport()}
   else if(a==='ttcancel'){IMP=null;render()}
   else if(a==='live'){Store.refresh().then(m=>{MSG=m;render()})}
-  else if(a==='linkcue'){const q=S.profiles.find(x=>x.id===(id||p.id));if(!q)return;S.profiles.forEach(x=>x.cue=false);q.cue=true;q.liveAt=0;applyLive();MSG=q.name+' is now linked to CUE.';save()}
+  else if(a==='linkcue'){const q=S.profiles.find(x=>x.id===(id||p.id));if(!q)return;const rr=LIVE.attendance?.reg;if(q.cueReg&&rr&&q.cueReg!==rr&&!arm('R'+q.id)){MSG=`${q.name} takes the numbers of register no. ${q.cueReg}. Tap Link again only if it should take register no. ${rr} instead.`;render();return}if(!(q.cueReg&&rr&&q.cueReg!==rr)&&q.subjects.some(s=>s.cond>0)&&!arm('L'+q.id)){MSG=`Linking ${q.name} to CUE replaces its counts with the numbers from your CUE sign-in. Tap Link again to go ahead.`;render();return}S.profiles.forEach(x=>x.cue=false);q.cue=true;q.liveAt=0;const r=LIVE.attendance?.reg;if(r){S.profiles.forEach(x=>{if(x.cueReg===r)delete x.cueReg});q.cueReg=r}applyLive();MSG=q.name+' is now linked to CUE.';save()}
   else if(a==='pq'){if(b.dataset.v==='end')projDate=p.end;else{const d=new Date();d.setDate(d.getDate()+7);projDate=ymd(d)}render()}
   else if(a==='call'){const d=DAYS.find(d=>d.ds===calcDay);if(d)d.list.forEach(c=>calcSel.add(c.key));rBunk()}
   else if(a==='cnone'){calcSel.clear();rBunk()}
@@ -424,9 +516,14 @@ document.addEventListener('click',e=>{
   else if(a==='bday'){const d=DAYS.find(x=>x.ds===b.dataset.d);if(!d)return;const all=d.list.every(k=>p.skips.includes(k.key));d.list.forEach(k=>{const j=p.skips.indexOf(k.key);if(all&&j>=0)p.skips.splice(j,1);else if(!all&&j<0)p.skips.push(k.key)});save()}
   else if(a==='parsepaste'){const r=parseReport($('#paste').value,'');if($('#umsg'))$('#umsg').textContent=r}
   else if(a==='st'){LOG[b.dataset.k]=b.dataset.v;rUpd()}
-  else if(a==='apply'){UNDO={id:p.id,json:JSON.stringify(p)};let pr=0,ab=0;dayList(LOGD).list.forEach(c=>{const st=LOG[c.key]||'c',s=sub(c.s);if(!s||st==='c')return;s.cond++;if(st==='p'){s.att++;pr++}else ab++;const j=p.skips.indexOf(c.key);if(j>=0)p.skips.splice(j,1)});
-    const end=LOGD+'T23:59';if(end>p.asOf)p.asOf=end;p.source='Logged by hand · '+fD(LOGD);LOG={};MSG=`Added ${pr} present and ${ab} absent for ${fD(LOGD)}.`;save()}
-  else if(a==='undo'&&UNDO){const j=S.profiles.findIndex(x=>x.id===UNDO.id);if(j>=0)S.profiles[j]=JSON.parse(UNDO.json);UNDO=null;LOG={};MSG='Undone.';save()}
+  else if(a==='apply'){if(LOGD>today()){MSG='That day hasn’t happened yet.';render();return}
+    const U={id:p.id,asOf:p.asOf,source:p.source,subs:{},skips:[]};let pr=0,ab=0;dayList(LOGD).list.forEach(c=>{const st=LOG[c.key]||'c',s=sub(c.s);if(!s||st==='c')return;U.subs[s.id]=U.subs[s.id]||{att:0,cond:0};s.cond++;U.subs[s.id].cond++;if(st==='p'){s.att++;U.subs[s.id].att++;pr++}else ab++;const j=p.skips.indexOf(c.key);if(j>=0){p.skips.splice(j,1);U.skips.push(c.key)}});
+    for(const sid in U.subs){const s=sub(sid);U.subs[sid].now=[s.att,s.cond]}
+    const end=LOGD+'T23:59';if(end>p.asOf)p.asOf=end;U.newAsOf=p.asOf;p.source='Logged by hand · '+fD(LOGD);UNDO=U;LOG={};MSG=`Added ${pr} present and ${ab} absent for ${fD(LOGD)}.`;save()}
+  else if(a==='undo'&&UNDO){const q=S.profiles.find(x=>x.id===UNDO.id);
+    if(q){for(const [sid,d] of Object.entries(UNDO.subs)){const s=q.subjects.find(x=>x.id===sid);if(s&&s.att===d.now[0]&&s.cond===d.now[1]){s.att=Math.max(0,s.att-d.att);s.cond=Math.max(s.att,s.cond-d.cond)}}
+      for(const k of UNDO.skips)if(!q.skips.includes(k))q.skips.push(k);if(q.asOf===UNDO.newAsOf){q.asOf=UNDO.asOf;q.source=UNDO.source}}
+    UNDO=null;LOG={};MSG='Undone.';save()}
   else if(a==='sadd'){const sh=$('#ns').value.trim(),rn=$('#nr').value.trim();if(!sh&&!rn){$('#ns').focus();return}p.subjects.push({id:'S'+uid(),short:sh||rn,rname:norm(rn||sh),type:$('#nt').value,att:Math.max(0,+$('#na').value||0),cond:Math.max(+$('#na').value||0,+$('#nc').value||0),counted:true});MSG='Subject added. Give it slots in Timetable.';save()}
   else if(a==='sdel'){if(!arm('S'+id))return;p.subjects=p.subjects.filter(s=>s.id!==id);p.tt=p.tt.filter(t=>t.s!==id);p.extras=p.extras.filter(t=>t.s!==id);p.cancels=p.cancels.filter(t=>t.s!==id);p.skips=p.skips.filter(k=>k.split('|')[2]!==id);save()}
   else if(a==='ttdel'){p.tt.splice(i,1);p.ttMode='manual';save()}
@@ -434,22 +531,22 @@ document.addEventListener('click',e=>{
   else if(a==='xdel'){p.extras.splice(i,1);save()}
   else if(a==='kdel'){p.cancels.splice(i,1);save()}
   else if(a==='hdel'){p.holidays.splice(i,1);save()}
-  else if(a==='xadd'){const date=$('#xd').value,t=$('#xt').value;if(!date||!t||!$('#xs').value){$('#xd').focus();return}p.extras.push({id:uid(),date,t,s:$('#xs').value,n:Math.max(1,+$('#xn').value||1)});MSG='Extra class added.';save()}
+  else if(a==='xadd'){const date=$('#xd').value,t=$('#xt').value;if(!date||!t||!$('#xs').value){$('#xd').focus();return}p.extras.push({id:uid(),date,t,s:$('#xs').value,n:Math.min(12,Math.max(1,Math.floor(+$('#xn').value||1)))});MSG='Extra class added.';save()}
   else if(a==='kadd'){const date=$('#kd').value;if(!date){$('#kd').focus();return}p.cancels.push({date,s:$('#ks').value,label:$('#kl').value.trim()});MSG='Cancellation added.';save()}
   else if(a==='hadd'){const f=$('#hf').value;if(!f){$('#hf').focus();return}const t=$('#ht').value||f;p.holidays.push({from:f<=t?f:t,to:f<=t?t:f,label:$('#hl').value.trim()||'Holiday'});save()}
-  else if(a==='puse'){S.active=id;calcDay=null;LOG={};UNDO=null;save()}
-  else if(a==='pdel'){if(!arm('P'+id))return;S.profiles=S.profiles.filter(q=>q.id!==id);if(S.active===id)S.active=S.profiles[0].id;save()}
-  else if(a==='padd'){const name=$('#np').value.trim()||'New profile',cp=$('#npf').value==='copy';const q=cp?JSON.parse(JSON.stringify(p)):{asOf:nowLocal(),end:p.end,target:p.target,thirdSat:p.thirdSat,subjects:[],tt:[],holidays:JSON.parse(JSON.stringify(p.holidays)),extras:[],cancels:[]};
-    Object.assign(q,{id:'p'+uid(),name,skips:[],source:'New profile',asOf:nowLocal(),cue:false,liveAt:0});q.subjects.forEach(s=>{s.att=0;s.cond=0});S.profiles.push(q);S.active=q.id;UI.tab='upd';MSG='Profile created. Enter its current counts below or drop its report.';save()}
+  else if(a==='puse'){S.active=id;calcDay=null;calcSel.clear();LOG={};UNDO=null;IMP=null;save()}
+  else if(a==='pdel'){if(!arm('P'+id))return;{const q=S.profiles.find(x=>x.id===id),A=LIVE.attendance;if(q?.cueReg&&A?.reg===q.cueReg){S.dropped=S.dropped||{};S.dropped[q.cueReg]=A.at}}S.profiles=S.profiles.filter(q=>q.id!==id);if(S.active===id){S.active=S.profiles[0].id;calcDay=null;calcSel.clear();LOG={};UNDO=null;IMP=null}save()}
+  else if(a==='padd'){IMP=null;calcDay=null;calcSel.clear();LOG={};UNDO=null;const name=$('#np').value.trim()||'New profile',cp=$('#npf').value==='copy';const q=cp?JSON.parse(JSON.stringify(p)):{asOf:nowLocal(),end:p.end,target:p.target,thirdSat:p.thirdSat,subjects:[],tt:[],holidays:JSON.parse(JSON.stringify(p.holidays)),extras:[],cancels:[]};
+    Object.assign(q,{id:'p'+uid(),name,skips:[],source:'New profile',asOf:nowLocal(),cue:false,liveAt:0});delete q.cueReg;q.subjects.forEach(s=>{s.att=0;s.cond=0});S.profiles.push(q);S.active=q.id;UI.tab='upd';MSG='Profile created. Enter its current counts below or drop its report.';save()}
   else if(a==='copy'){const t=$('#bk').value;try{navigator.clipboard.writeText(t).then(()=>{MSG='Copied.';render()},()=>{MSG='Copy was blocked. Select the text and copy it yourself.';render()})}catch(x){MSG='Copy was blocked. Select the text and copy it yourself.';render()}}
-  else if(a==='load'){try{const n=JSON.parse($('#bk').value);
-    if(n.v===2&&n.profiles?.length){const had=S.profiles.find(x=>x.cue);S=n;if(!S.profiles.some(x=>x.cue)){const m=S.profiles.find(x=>had&&x.name===had.name)||S.profiles[0];m.cue=true;m.liveAt=0}applyLive();MSG='Backup loaded.'}
-    else if(n.subjects&&n.tt){const q=Object.assign({holidays:[],extras:[],cancels:[],skips:[],end:p.end,target:75,thirdSat:true,asOf:nowLocal()},n,{id:'p'+uid(),name:'Imported'});delete q.v;delete q.savedAt;S.profiles.push(q);S.active=q.id;MSG='Imported as a new profile.'}
-    else throw 0;save()}catch(x){MSG='That text isn’t a backup this board can read.';render()}}
+  else if(a==='load'){if(ARM!=='B')BK=$('#bk').value;const txt=BK;if(!arm('B')){MSG='Loading replaces every profile on this board. Tap Load again to go ahead.';render();$('#bk').value=txt;return}const old=JSON.stringify(S);try{const n=JSON.parse(txt);
+    if(n&&n.v===2&&Array.isArray(n.profiles)&&n.profiles.length){const had=S.profiles.find(x=>x.cue);S=fixBoard(n);if(!S.profiles.some(x=>x.cue)){const m=S.profiles.find(x=>had&&x.name===had.name)||S.profiles[0];m.cue=true;m.liveAt=0}applyLive();MSG='Backup loaded.'}
+    else if(n&&Array.isArray(n.subjects)&&Array.isArray(n.tt)){const q=fixProfile(Object.assign({end:p.end,asOf:nowLocal()},n,{id:'p'+uid(),name:'Imported',cue:false}),p);delete q.cueReg;delete q.v;delete q.savedAt;S.profiles.push(q);S.active=q.id;MSG='Imported as a new profile.'}
+    else throw 0;IMP=null;calcDay=null;LOG={};UNDO=null;render();save()}catch(x){S=JSON.parse(old);MSG='That text isn’t a backup this board can read. Nothing was changed.';render()}}
 });
 document.addEventListener('change',e=>{
   const t=e.target,p=C();
-  if(t.id==='prof'){S.active=t.value;calcDay=null;LOG={};UNDO=null;save()}
+  if(t.id==='prof'){S.active=t.value;calcDay=null;calcSel.clear();LOG={};UNDO=null;IMP=null;save()}
   else if(t.id==='target'){const v=+t.value;if(v>0&&v<100){p.target=v;save()}}
   else if(t.id==='cday'){calcDay=t.value;calcSel.clear();rBunk()}
   else if(t.dataset.ck){t.checked?calcSel.add(t.dataset.ck):calcSel.delete(t.dataset.ck);verdict()}
@@ -469,10 +566,17 @@ document.addEventListener('change',e=>{
 
 new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true});
 Store.load(d=>{
-  if(d.board&&d.board.v===2&&d.board.profiles?.length)S=d.board;
+  if(d.board&&d.board.v===2&&d.board.profiles?.length)S=fixBoard(d.board);
   for(const k of LKEYS)if(d[k]!==undefined)LIVE[k]=d[k];
   const ch=applyLive(),cl=applyClass();if(ch||cl)Store.saveBoard(S);
   render();
-  Store.onLive(o=>{Object.assign(LIVE,o);const ch=applyLive(),cl=applyClass();if(ch||cl){Store.saveBoard(S);render()}else drawSync()});
+  // the fetch time alone changing is not a change worth re-drawing for
+  const sig=()=>JSON.stringify(S,(k,v)=>k==='liveAt'||k==='liveMarked'?undefined:v);
+  Store.onLive(o=>{Object.assign(LIVE,o);const before=sig(),ch=applyLive(),cl=applyClass();
+    if(!(ch||cl))return drawSync();
+    Store.saveBoard(S);
+    // re-draw only when something changed, so a routine refresh doesn't wipe what's being typed
+    if(sig()!==before)render();else drawSync()});
+  Store.onBoard(n=>{if(n&&n.v===2&&n.profiles?.length&&(+n.savedAt||0)>(+S.savedAt||0)){S=fixBoard(n);if(!S.profiles.some(q=>q.id===S.active))S.active=S.profiles[0].id;render()}});
 });
 }

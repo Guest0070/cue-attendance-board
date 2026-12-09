@@ -1,0 +1,47 @@
+# Changelog
+
+## 2.5.1 — bug hunt 1
+
+Found by two code reviewers and a breaker, each checked by hand before fixing. Every fix has a test in `tests/`.
+
+**Data risks**
+- A partial or hand-edited backup, or a damaged stored board, crashed the board on every load and replaced the old board. Profiles are now checked and filled in on load and restore; a restore that can't render leaves the board as it was, and Load asks once before replacing everything.
+- Two open board tabs overwrote each other. A tab now takes the newer copy another tab saved.
+- The popup's "Clear saved data" deleted the whole board in one click. It now clears only what was fetched from CUE, and asks first.
+- The automatic class timetable replaced hand-added holidays, term end and the third-Saturday setting. Presets now set only the weekly slots (holidays and term end are filled only when a profile has none), and older profiles with their own timetable stay on it.
+- Someone else signing in to CUE in the same browser overwrote your profile. Live numbers now go to the profile of the CUE register number they came from; a new sign-in gets its own profile.
+- Undo of "Mark a day" restored the whole profile, losing later edits and live numbers. It now reverses only what that day added.
+- A pending timetable import could be applied to a different profile after switching.
+- Linking a profile with counts to CUE now asks first.
+
+**Wrong results**
+- Classes of subjects that no longer count (another section's timetable) were counted in "classes left", the Planner and Can I bunk?.
+- A subject with no timetable slots was reported as "can't reach the target". It now says the slots are missing.
+- A status update from CUE moved "counts as of" back, so hand-logged or hand-edited days were counted twice.
+- "Last marked day" could be stale or today: a stale one is ignored, and when it's today the rest of today still counts as left.
+- Theory and Practical rows of one course could land in one subject (live and pasted reports).
+- "Reaches target" ignored planned bunks.
+- Spare bunks and bunks in a row could exceed the classes left.
+- The 6BBA B and BCOM AFA timetables matched other semesters.
+- Preset subjects CUE doesn't report were counted as 0/0 with slots.
+- Logging a future day dropped the classes in between.
+- An impossible last-marked date counted months of past classes.
+- Extra classes on a Sunday or holiday were hidden from the Planner; Sunday timetable classes were hidden from the Timetable tab.
+- Can I bunk? offered days already gone.
+- The popup's target could differ from the board's.
+- Timetable import: "9-10 AM" ranges, "Period 1" labels, 7 am classes, "a.m./p.m.", Excel date-times, merged two-hour cells, tab-separated files with commas, and words starting with a day name (Monitoring, Sunil) were misread.
+
+**Security**
+- Values from a pasted backup reached the page unescaped (stored XSS on the website).
+- SheetJS upgraded from 0.18.5 to 0.20.3 (CVE-2023-30533, CVE-2024-22363).
+- The Archivo font is bundled instead of loaded from Google Fonts, so nothing is requested from another site.
+
+**Smaller**
+- Extra-class hours capped at 12; negative counts from CUE clamped; a full browser storage is reported; a routine refresh no longer redraws the page while you type; content and popup no longer stop on a null row or time from CUE; refresh doesn't open a second CUE tab while one is loading.
+
+**Speed** (2-year term, 60 classes a week): one full render 12.7 ms → 6.2 ms; building the day list 10.9 ms → 4.8 ms; bunking 200 days one by one 7.3 s → 5.5 s.
+
+**Not changed**
+- A live refresh re-ticks "Counts" for a subject CUE reports: CUE decides what counts (2.3 design).
+- A 90-minute slot counts as two classes.
+- If CUE returns no subjects at all (start of a semester), the last numbers stay.

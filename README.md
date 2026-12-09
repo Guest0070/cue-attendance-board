@@ -44,6 +44,9 @@ Works in Chrome, Edge and Brave.
 - Attendance and board data live in the extension's storage on your computer only.
 - From your profile, only name, register number, class, programme, campus, university email
   and mobile are copied.
+- Each attendance fetch is stamped with the name and register number of whoever is signed in to CUE,
+  so a friend signing in to CUE in your browser gets their own profile instead of overwriting yours.
+  This stays in your browser like everything else.
 
 ## Files
 
@@ -57,7 +60,9 @@ Works in Chrome, Edge and Brave.
 | `background.js` | Lets the website's Refresh button reach CUE |
 | `site-bridge.js` | Hands live numbers to the website, only on its own address |
 | `ttimport.js` | Reads timetables from CSV and Excel files |
-| `xlsx.full.min.js` | [SheetJS](https://sheetjs.com) 0.18.5 (Apache-2.0), the Excel reader |
+| `xlsx.full.min.js` | [SheetJS](https://sheetjs.com) 0.20.3 (Apache-2.0), the Excel reader |
+| `fonts/` | Archivo (SIL Open Font License), bundled so nothing loads from another site |
+| `tests/` | Browser and node tests (see Tests below) |
 | `docs/` | The website (GitHub Pages). `docs/board.js`, `docs/ttimport.js` and `docs/xlsx.full.min.js` are copies of the root files; keep them the same |
 
 Not affiliated with CHRIST University.
@@ -72,3 +77,22 @@ Import from **Timetable → Import from Excel or CSV**. Any of these layouts wor
 
 Lunch, Break, Free and empty cells are skipped; a two-hour cell counts as two classes. The board
 shows a preview and lets you match each name in the file to a subject before it replaces anything.
+
+## Tests
+
+`python3 -m pytest tests` runs the website copy (`docs/`) in headless Chrome over a local server
+(postMessage doesn't reach a `file://` page) with a fixed clock, plus `content.js` in node with a
+stand-in `chrome.storage`. Needs Python Playwright, Chrome and node.
+
+## Notes for the next bug hunt
+
+- `board.js` keeps its state in block scope; tests reach its functions (`stats`, `render`,
+  `parseReport`, `presetFor`) because block function declarations land on `window`. Keep helpers
+  that tests call as `function` declarations, not `const` arrows.
+- Every profile passes through `fixProfile` on load and restore; add new fields there.
+- Live numbers are routed by `attendance.reg` (register number stamped by content.js when the
+  numbers arrive). Rows without it (an older extension) go to the linked profile.
+- `lastMarked` is only trusted with a matching `lastMarkedAt`; never let "counts as of" move on a
+  status message alone.
+- Keep `docs/board.js`, `docs/ttimport.js` and `docs/xlsx.full.min.js` byte-identical to the root
+  copies (a test checks).
