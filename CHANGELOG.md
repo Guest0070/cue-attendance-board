@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.3 — spare bunks to 85%
+
+- Overview shows spare bunks before term end to finish at 85% (overall, and a "Spare to 85%" column per subject), next to the ones for your target. Hidden when the target is already 85% or more.
+
 ## 2.5.2 — even-semester calendar
 
 - 6BBA B term end moved from 25 Jan to Fri 5 Mar 2027 (last instruction day). Both class calendars now follow the UG even-semester calendar: Christmas vacation 23 Dec–3 Jan, mid-sem exams 4–9 Jan (no classes), Makara Sankranti 14 Jan, Republic Day 26 Jan, Maha Shivaratri 6 Mar.

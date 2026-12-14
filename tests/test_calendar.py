@@ -47,3 +47,19 @@ def test_add_and_remove_working_day(page):
     assert board_profile(page)['workdays'][0]['date'] == '2027-02-20'
     page.click('[data-act=wdel]')
     assert board_profile(page)['workdays'] == []
+
+
+def test_spare_bunks_to_85(page):
+    # 18/20 now, 10 Mon-Sat classes left to 20 Dec (Sat 19 Dec is a third Saturday)
+    tt = [{'d': d, 't': '10:00', 's': 'A'} for d in range(1, 7)]
+    open_board(page, [profile(subjects=[subj('A', 18, 20)], tt=tt, end='2026-12-20')])
+    stats = page.evaluate("()=>stats(['A'],new Set())")
+    n = stats['N']
+    assert stats['budget85'] == min(n, int(18 + n - 0.85 * (20 + n) + 1e-9))
+    main = page.inner_text('#main')
+    assert 'Spare to 85%' in main and 'to finish at 85%' in main
+
+
+def test_no_85_column_when_target_is_85_or_more(page):
+    open_board(page, [profile(subjects=[subj('A', 18, 20)], target=85)])
+    assert 'Spare to 85%' not in page.inner_text('#main')

@@ -127,6 +127,7 @@ function build(){
   return days;
 }
 let DAYS=[],FLAT=[];
+const HI=0.85,hiOn=()=>X()<HI-1e-9;
 function stats(ids,skip,upto){
   const x=X();let a=0,c=0;
   for(const id of ids){const s=sub(id);if(s){a+=+s.att||0;c+=+s.cond||0}}
@@ -138,6 +139,8 @@ function stats(ids,skip,upto){
   return{a,c,N,A,now:c?a/c:NaN,end:(c+N)?(a+A)/(c+N):NaN,max:(c+N)?(a+N)/(c+N):NaN,
     // neither can be more than the classes actually left
     safeNow:c&&a/c>=x?Math.min(N,Math.floor(a/x-c+1e-9)):0,budget:Math.min(N,Math.floor(a+N-x*(c+N)+1e-9)),planned:N-A,
+    // the same budget for finishing at 85% (CHRIST's medical-leave ceiling)
+    budget85:Math.min(N,Math.floor(a+N-HI*(c+N)+1e-9)),
     need,reach:!c&&!N?'na':need===0?'now':reach};
 }
 const counted=()=>C().subjects.filter(s=>s.counted).map(s=>s.id);
@@ -247,20 +250,21 @@ function rOv(){
   const p=C(),x=X(),skip=new Set(p.skips),ids=counted(),O=stats(ids,skip),left=O.budget-O.planned;
   const facts=[[O.safeNow,`classes you can bunk in a row from now and still be at ${p.target}%`],
     [left,`spare bunks before term end to finish at ${p.target}%`+(O.planned?` (after the ${O.planned} in your plan)`:'')],
+    ...(hiOn()?[[O.max>=HI?O.budget85-O.planned:'—',`spare bunks before term end to finish at 85%`+(O.planned?' (after your plan)':'')]]:[]),
     [isFinite(O.end)?(O.end*100).toFixed(1)+'%':'—','at term end'+(O.planned?' with your plan':' if you attend everything')]];
   const al=[],noSlot=DAYS.some(d=>!d.hol)?ids.filter(id=>stats([id],skip).N===0&&sub(id).cond>0&&!/EXTRA/i.test(sub(id).type)):[];
   if(noSlot.length)al.push(`<b>${noSlot.map(id=>esc(nm(id))).join(', ')}</b> ${noSlot.length>1?'have':'has'} no classes in the timetable, so ${noSlot.length>1?'they are':'it is'} projected as if no more classes happen, and the overall projection is too low. Add ${noSlot.length>1?'their':'its'} slots in Timetable.`);
   if(O.now<x)al.push(O.reach?`Overall is below ${esc(p.target)}%: attend <b>${O.need}</b> in a row and you get there on <b>${esc(fD(O.reach))}</b>.`:`Overall can't reach ${p.target}% by term end${noSlot.length?' on the current timetable':''}; the best you can do is ${P(O.max)}.`);
   for(const id of ids){const s=stats([id],skip);if(s.c&&s.max<x&&!noSlot.includes(id))al.push(`<b>${esc(nm(id))}</b> can't reach ${p.target}% by term end on the timetable; the best is ${P(s.max)}. Ask about extra classes, then add them in Timetable.`)}
-  const rows=[...ids,'__all'].map(id=>{const L=id==='__all',s=L?O:stats([id],skip),spare=s.budget-s.planned;
-    return `<tr style="${L?'font-weight:800;border-top:2px solid var(--ink)':''}"><td>${L?'Overall':esc(nm(id))}${L?'':`<div class="meter"><i style="width:${Math.min(100,(s.now||0)*100)}%"></i><b style="left:${+p.target}%"></b></div>`}</td><td class="num ${cls(s.now,x)}">${P(s.now)}<br><span class="lbl">${s.a}/${s.c}</span></td><td class="num">${s.safeNow}</td><td class="num ${spare<0?'red':''}">${!(s.max>=x)?'—':spare}${s.planned?`<br><span class="lbl">${s.planned} planned</span>`:''}</td><td class="num">${s.need===0?'—':s.need}</td><td class="num ${s.reach||noSlot.includes(id)?'':'red'}">${s.reach==='na'?'—':s.reach==='now'?'Already':s.reach?esc(fD(s.reach)):noSlot.includes(id)?'No slots':'Not by end'}</td><td class="num ${cls(s.end,x)}">${P(s.end)}</td></tr>`}).join('');
+  const rows=[...ids,'__all'].map(id=>{const L=id==='__all',s=L?O:stats([id],skip),spare=s.budget-s.planned,spare85=s.budget85-s.planned;
+    return `<tr style="${L?'font-weight:800;border-top:2px solid var(--ink)':''}"><td>${L?'Overall':esc(nm(id))}${L?'':`<div class="meter"><i style="width:${Math.min(100,(s.now||0)*100)}%"></i><b style="left:${+p.target}%"></b></div>`}</td><td class="num ${cls(s.now,x)}">${P(s.now)}<br><span class="lbl">${s.a}/${s.c}</span></td><td class="num">${s.safeNow}</td><td class="num ${spare<0?'red':''}">${!(s.max>=x)?'—':spare}${s.planned?`<br><span class="lbl">${s.planned} planned</span>`:''}</td>${hiOn()?`<td class="num ${spare85<0?'red':''}">${!(s.max>=HI)?'—':spare85}</td>`:''}<td class="num">${s.need===0?'—':s.need}</td><td class="num ${s.reach||noSlot.includes(id)?'':'red'}">${s.reach==='na'?'—':s.reach==='now'?'Already':s.reach?esc(fD(s.reach)):noSlot.includes(id)?'No slots':'Not by end'}</td><td class="num ${cls(s.end,x)}">${P(s.end)}</td></tr>`}).join('');
   if(!projDate||projDate>p.end||projDate<p.asOf.slice(0,10)){const d=new Date();d.setDate(d.getDate()+14);projDate=ymd(d)>p.end?p.end:ymd(d)}
   const prow=[...ids.map(id=>({n:nm(id),s:stats([id],skip,projDate)})),{n:'Overall',s:stats(ids,skip,projDate),o:1}];
   $('#main').innerHTML=`<section style="margin-top:22px"><div class="hero"><div><div class="lbl">Overall right now</div><div class="big num ${cls(O.now,x)}">${isFinite(O.now)?esc((O.now*100).toFixed(2))+'<small>%</small>':'—'}</div><div class="lbl" style="margin-top:10px">${O.a} attended of ${O.c} conducted · ${esc(p.source||'')}</div>${cueLine(p,O)}</div>
-  <div>${facts.map(([v,l],i)=>`<div class="fact"><b class="num ${i<2&&v<=0?'red':i===2&&O.end<x?'red':''}">${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div></div>
+  <div>${facts.map(([v,l],i)=>`<div class="fact"><b class="num ${i<facts.length-1&&(v<=0||v==='—')?'red':i===facts.length-1&&O.end<x?'red':''}">${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div></div>
   ${al.map(a=>`<div class="alert">${a}</div>`).join('')}</section>
-  <h2>Subjects</h2><p class="sub">Each subject needs the target on its own, as well as overall. "Bunk now" is how many of that subject you can miss in a row from now and stay at the target. "Spare by term end" is how many you can miss in total and still finish at it, if you attend the rest.</p>
-  <table class="stack"><thead><tr><th>Subject</th><th>Now</th><th>Bunk now</th><th>Spare by term end</th><th>Need in a row</th><th>Reaches target</th><th>Term end</th></tr></thead><tbody>${rows}</tbody></table>
+  <h2>Subjects</h2><p class="sub">Each subject needs the target on its own, as well as overall. "Bunk now" is how many of that subject you can miss in a row from now and stay at the target. "Spare by term end" is how many you can miss in total and still finish at it, if you attend the rest${hiOn()?'; "Spare to 85%" is the same for finishing at 85%':''}.</p>
+  <table class="stack"><thead><tr><th>Subject</th><th>Now</th><th>Bunk now</th><th>Spare by term end</th>${hiOn()?'<th>Spare to 85%</th>':''}<th>Need in a row</th><th>Reaches target</th><th>Term end</th></tr></thead><tbody>${rows}</tbody></table>
   <h2>Where will I be on…</h2><p class="sub">Attendance at the end of a chosen day, if you attend every class except those in your plan.</p>
   <div class="row"><input type="date" id="pdate" value="${esc(projDate)}" min="${esc(p.asOf.slice(0,10))}" max="${esc(p.end)}"><button class="sm" data-act="pq" data-v="7">+1 week</button><button class="sm" data-act="pq" data-v="end">Term end</button><span class="lbl">${FLAT.filter(c=>c.ds<=projDate).length} classes between now and then</span></div>
   <table class="stack" style="margin-top:14px"><thead><tr><th>Subject</th><th>Now</th><th>On ${esc(fD(projDate))}</th><th>Attended / conducted</th></tr></thead><tbody>${prow.map(r=>`<tr style="${r.o?'font-weight:800;border-top:2px solid var(--ink)':''}"><td>${esc(r.n)}</td><td class="num ${cls(r.s.now,x)}">${P(r.s.now)}</td><td class="num ${cls(r.s.end,x)}">${P(r.s.end)}</td><td class="num">${r.s.a+r.s.A} / ${r.s.c+r.s.N}</td></tr>`).join('')}</tbody></table>`;
