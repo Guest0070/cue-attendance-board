@@ -61,14 +61,20 @@ function fixProfile(q,base){
   q.tt=arr(q.tt).filter(e=>e&&TRE.test(e.t)&&+e.d>=0&&+e.d<=6).map(e=>({d:+e.d,t:e.t,s:str(e.s)}));
   q.holidays=arr(q.holidays).filter(h=>h&&DRE.test(h.from)).map(h=>{const to=DRE.test(h.to)?h.to:h.from;return{from:h.from<=to?h.from:to,to:h.from<=to?to:h.from,label:str(h.label)}});
   q.extras=arr(q.extras).filter(x=>x&&DRE.test(x.date)&&TRE.test(x.t)).map(x=>({id:str(x.id)||uid(),date:x.date,t:x.t,s:str(x.s),n:Math.min(12,Math.max(1,Math.floor(+x.n||1)))}));
+  q.workdays=arr(q.workdays).filter(w=>w&&DRE.test(w.date)).map(w=>({date:w.date,label:str(w.label)}));
   q.cancels=arr(q.cancels).filter(c=>c&&DRE.test(c.date)).map(c=>({date:c.date,s:str(c.s||'ALL'),label:str(c.label)}));
   q.skips=arr(q.skips).map(str);
   q.cue=!!q.cue;q.liveAt=+q.liveAt||0;if(q.cueReg!=null)q.cueReg=str(q.cueReg);
+  // a calendar still exactly as an older version of a class preset shipped it moves to the current one (hand edits are kept)
+  if(!q.workdays.length){const o=calOld(q),c=PRESETS.find(pr=>(pr.was||[]).includes(o)&&(q.calFrom==null||q.calFrom==='inherited'||q.calFrom===pr.id));
+    if(c){q.holidays=JSON.parse(JSON.stringify(c.holidays));q.workdays=JSON.parse(JSON.stringify(c.workdays||[]));q.end=c.end;q.thirdSat=c.thirdSat;if(q.calFrom==null)q.calFrom=c.id}}
   if(q.calFrom==null){const c=PRESETS.find(pr=>calOf(pr)===calOf(q));if(c)q.calFrom=c.id}
   if(q.ttMode==null)q.ttMode=!q.tt.length||PRESETS.some(pr=>slotsOf(pr.tt.split('|').map(x=>x.split(' ')).map(([d,t])=>({d,t})))===slotsOf(q.tt))?'auto':'manual';
   return q;
 }
-function calOf(p){return p?JSON.stringify([p.end,!!p.thirdSat,p.holidays.map(h=>[h.from,h.to||h.from])]):'-'}
+function calOf(p){return p?JSON.stringify([p.end,!!p.thirdSat,p.holidays.map(h=>[h.from,h.to||h.from]),(p.workdays||[]).map(w=>w.date)]):'-'}
+// the fingerprint older versions used, before working days existed
+function calOld(p){return JSON.stringify([p.end,!!p.thirdSat,p.holidays.map(h=>[h.from,h.to||h.from])])}
 function slotsOf(tt){return tt.map(e=>+e.d+' '+e.t).sort().join('|')}
 function fixBoard(b){
   b.profiles=b.profiles.map(q=>fixProfile(q));
@@ -79,7 +85,7 @@ function fixBoard(b){
   b.v=2;b.savedAt=+b.savedAt||0;return b;
 }
 
-const SEED={"v": 2, "savedAt": 1, "active": "bba", "profiles": [{"id": "bba", "name": "6BBA B", "asOf": "2026-12-05T11:43", "end": "2027-01-25", "target": 75, "thirdSat": true, "source": "Waiting for live data from CUE", "subjects": [{"id": "CV", "rname": "CORPORATE VALUATION", "type": "THEORY", "short": "Corporate Valuation", "att": 0, "cond": 0, "counted": true}, {"id": "DER", "rname": "DERIVATIVES", "type": "THEORY", "short": "Derivatives", "att": 0, "cond": 0, "counted": true}, {"id": "FM", "rname": "FINANCIAL MODELLING", "type": "THEORY", "short": "Financial Modelling", "att": 0, "cond": 0, "counted": true}, {"id": "GBF", "rname": "GLOBAL BUSINESS FINANCE", "type": "THEORY", "short": "Global Business Finance", "att": 0, "cond": 0, "counted": true}, {"id": "LGE", "rname": "LAW, GOVERNANCE AND ETHICS", "type": "THEORY", "short": "Law, Gov. & Ethics", "att": 0, "cond": 0, "counted": true}, {"id": "MA", "rname": "MANAGEMENT ACCOUNTING", "type": "THEORY", "short": "Mgt Accounting", "att": 0, "cond": 0, "counted": true}, {"id": "PAT", "rname": "PREDICTIVE ANALYTICS IN FINANCE", "type": "THEORY", "short": "Pred. Analytics (T)", "att": 0, "cond": 0, "counted": true}, {"id": "PAP", "rname": "PREDICTIVE ANALYTICS IN FINANCE", "type": "PRACTICAL", "short": "Pred. Analytics (P)", "att": 0, "cond": 0, "counted": true}, {"id": "PRJ", "rname": "PROJECT", "type": "PRACTICAL", "short": "Project", "att": 0, "cond": 0, "counted": true}, {"id": "EXT", "rname": "EXTRACURRICULAR", "type": "EXTRA CURRICULAR", "short": "Extracurricular", "att": 0, "cond": 0, "counted": true}], "tt": [{"d": 1, "t": "10:00", "s": "FM"}, {"d": 1, "t": "11:00", "s": "DER"}, {"d": 1, "t": "14:00", "s": "GBF"}, {"d": 1, "t": "15:00", "s": "CV"}, {"d": 2, "t": "10:00", "s": "PAT"}, {"d": 2, "t": "15:00", "s": "MA"}, {"d": 3, "t": "10:00", "s": "FM"}, {"d": 3, "t": "11:00", "s": "DER"}, {"d": 3, "t": "15:00", "s": "LGE"}, {"d": 4, "t": "10:00", "s": "MA"}, {"d": 4, "t": "11:00", "s": "DER"}, {"d": 4, "t": "13:00", "s": "LGE"}, {"d": 4, "t": "14:00", "s": "PRJ"}, {"d": 4, "t": "15:00", "s": "GBF"}, {"d": 5, "t": "10:00", "s": "MA"}, {"d": 5, "t": "11:00", "s": "FM"}, {"d": 5, "t": "13:00", "s": "PAT"}, {"d": 5, "t": "15:00", "s": "CV"}, {"d": 6, "t": "09:00", "s": "CV"}, {"d": 6, "t": "11:00", "s": "LGE"}, {"d": 6, "t": "12:00", "s": "GBF"}], "holidays": [{"from": "2026-12-23", "to": "2027-01-03", "label": "Christmas vacation (reopens Mon 4 Jan)"}, {"from": "2027-01-14", "to": "2027-01-14", "label": "Makara Sankranti"}], "extras": [], "cancels": [], "skips": [], "cue": true, "liveAt": 0, "calFrom": "6bba-b"}]};
+const SEED={"v": 2, "savedAt": 1, "active": "bba", "profiles": [{"id": "bba", "name": "6BBA B", "asOf": "2026-12-05T11:43", "end": "2027-03-05", "target": 75, "thirdSat": true, "source": "Waiting for live data from CUE", "subjects": [{"id": "CV", "rname": "CORPORATE VALUATION", "type": "THEORY", "short": "Corporate Valuation", "att": 0, "cond": 0, "counted": true}, {"id": "DER", "rname": "DERIVATIVES", "type": "THEORY", "short": "Derivatives", "att": 0, "cond": 0, "counted": true}, {"id": "FM", "rname": "FINANCIAL MODELLING", "type": "THEORY", "short": "Financial Modelling", "att": 0, "cond": 0, "counted": true}, {"id": "GBF", "rname": "GLOBAL BUSINESS FINANCE", "type": "THEORY", "short": "Global Business Finance", "att": 0, "cond": 0, "counted": true}, {"id": "LGE", "rname": "LAW, GOVERNANCE AND ETHICS", "type": "THEORY", "short": "Law, Gov. & Ethics", "att": 0, "cond": 0, "counted": true}, {"id": "MA", "rname": "MANAGEMENT ACCOUNTING", "type": "THEORY", "short": "Mgt Accounting", "att": 0, "cond": 0, "counted": true}, {"id": "PAT", "rname": "PREDICTIVE ANALYTICS IN FINANCE", "type": "THEORY", "short": "Pred. Analytics (T)", "att": 0, "cond": 0, "counted": true}, {"id": "PAP", "rname": "PREDICTIVE ANALYTICS IN FINANCE", "type": "PRACTICAL", "short": "Pred. Analytics (P)", "att": 0, "cond": 0, "counted": true}, {"id": "PRJ", "rname": "PROJECT", "type": "PRACTICAL", "short": "Project", "att": 0, "cond": 0, "counted": true}, {"id": "EXT", "rname": "EXTRACURRICULAR", "type": "EXTRA CURRICULAR", "short": "Extracurricular", "att": 0, "cond": 0, "counted": true}], "tt": [{"d": 1, "t": "10:00", "s": "FM"}, {"d": 1, "t": "11:00", "s": "DER"}, {"d": 1, "t": "14:00", "s": "GBF"}, {"d": 1, "t": "15:00", "s": "CV"}, {"d": 2, "t": "10:00", "s": "PAT"}, {"d": 2, "t": "15:00", "s": "MA"}, {"d": 3, "t": "10:00", "s": "FM"}, {"d": 3, "t": "11:00", "s": "DER"}, {"d": 3, "t": "15:00", "s": "LGE"}, {"d": 4, "t": "10:00", "s": "MA"}, {"d": 4, "t": "11:00", "s": "DER"}, {"d": 4, "t": "13:00", "s": "LGE"}, {"d": 4, "t": "14:00", "s": "PRJ"}, {"d": 4, "t": "15:00", "s": "GBF"}, {"d": 5, "t": "10:00", "s": "MA"}, {"d": 5, "t": "11:00", "s": "FM"}, {"d": 5, "t": "13:00", "s": "PAT"}, {"d": 5, "t": "15:00", "s": "CV"}, {"d": 6, "t": "09:00", "s": "CV"}, {"d": 6, "t": "11:00", "s": "LGE"}, {"d": 6, "t": "12:00", "s": "GBF"}], "holidays": [{"from": "2026-12-23", "to": "2027-01-03", "label": "Christmas vacation (reopens Mon 4 Jan)"}, {"from": "2027-01-04", "to": "2027-01-09", "label": "Mid-sem exams (no classes)"}, {"from": "2027-01-14", "to": "2027-01-14", "label": "Makara Sankranti"}, {"from": "2027-01-26", "to": "2027-01-26", "label": "Republic Day"}, {"from": "2027-03-06", "to": "2027-03-06", "label": "Maha Shivaratri"}], "extras": [], "cancels": [], "skips": [], "cue": true, "liveAt": 0, "calFrom": "6bba-b", "workdays": [{"date": "2026-12-19", "label": "Third Saturday working day"}]}]};
 let S=JSON.parse(JSON.stringify(SEED)),LIVE={};
 let UI={tab:'ov'};try{Object.assign(UI,JSON.parse(localStorage.getItem(UK)||'{}'))}catch(e){}
 let MSG='',ARM='',BK='';
@@ -93,7 +99,7 @@ const X=()=>Math.min(Math.max(+C().target||75,1),99)/100;
 function holiday(d,ds){
   const p=C();if(d.getDay()===0)return 'Sunday';
   for(const h of p.holidays)if(ds>=h.from&&ds<=(h.to||h.from))return h.label||'Holiday';
-  if(p.thirdSat&&d.getDay()===6&&Math.ceil(d.getDate()/7)===3)return 'Third Saturday';
+  if(p.thirdSat&&d.getDay()===6&&Math.ceil(d.getDate()/7)===3&&!(p.workdays||[]).some(w=>w.date===ds))return 'Third Saturday';
   return null;
 }
 // lookups for one profile, built once per build() instead of rescanning every list for every day
@@ -184,7 +190,7 @@ function liveProfile(A){
   if(!p){
     const base=linked||C(),nm=String(A.name||'').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()).trim();
     p=fixProfile({id:'p'+uid(),name:nm||'CUE '+A.reg,cueReg:A.reg,asOf:nowLocal(),end:base.end,target:base.target,thirdSat:base.thirdSat,
-      holidays:JSON.parse(JSON.stringify(base.holidays||[])),calFrom:'inherited',subjects:[],tt:[],ttMode:'auto',source:'Live from CUE'});
+      holidays:JSON.parse(JSON.stringify(base.holidays||[])),workdays:JSON.parse(JSON.stringify(base.workdays||[])),calFrom:'inherited',subjects:[],tt:[],ttMode:'auto',source:'Live from CUE'});
     S.profiles.push(p);S.savedAt=Date.now();MSG=`${p.name} signed in to CUE, so their numbers went into a new profile under that name. Your profile is unchanged.`;
   }
   if(!p.cue){S.profiles.forEach(q=>{if(q.cue&&!q.cueReg)q.cueOld=true;q.cue=false});p.cue=true;if(S.active===linked?.id)S.active=p.id}
@@ -359,12 +365,15 @@ function opts(sel,all){return (all?`<option value="ALL">All classes that day</op
 // ---------- class timetables ----------
 // Picked automatically from the class and section CUE reports (e.g. "6BBA B BYC").
 const PRESETS=[
- {id:'6bba-b',name:'6BBA B',match:/(^|[^0-9])6\s*B\.?\s?B\.?\s?A\.?\s*B\d?\b/i,end:'2027-01-25',thirdSat:true,
-  holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation (reopens Mon 4 Jan)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'}],
+ {id:'6bba-b',name:'6BBA B',match:/(^|[^0-9])6\s*B\.?\s?B\.?\s?A\.?\s*B\d?\b/i,end:'2027-03-05',thirdSat:true,workdays:[{date:'2026-12-19',label:'Third Saturday working day'}],
+  // calendars this preset shipped with before; a profile still on one of them is moved to the current one
+  was:['["2027-01-25",true,[["2026-12-23","2027-01-03"],["2027-01-14","2027-01-14"]]]'],
+  holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation (reopens Mon 4 Jan)'},{from:'2027-01-04',to:'2027-01-09',label:'Mid-sem exams (no classes)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'},{from:'2027-01-26',to:'2027-01-26',label:'Republic Day'},{from:'2027-03-06',to:'2027-03-06',label:'Maha Shivaratri'}],
   subjects:{FM:['FINANCIAL MODELLING','THEORY'],DER:['DERIVATIVES','THEORY'],GBF:['GLOBAL BUSINESS FINANCE','THEORY'],CV:['CORPORATE VALUATION','THEORY'],
    PAT:['PREDICTIVE ANALYTICS IN FINANCE','THEORY'],MA:['MANAGEMENT ACCOUNTING','THEORY'],LGE:['LAW, GOVERNANCE AND ETHICS','THEORY'],PRJ:['PROJECT','PRACTICAL']},
   tt:'1 10:00 FM|1 11:00 DER|1 14:00 GBF|1 15:00 CV|2 10:00 PAT|2 15:00 MA|3 10:00 FM|3 11:00 DER|3 15:00 LGE|4 10:00 MA|4 11:00 DER|4 13:00 LGE|4 14:00 PRJ|4 15:00 GBF|5 10:00 MA|5 11:00 FM|5 13:00 PAT|5 15:00 CV|6 09:00 CV|6 11:00 LGE|6 12:00 GBF'},
- {id:'6bcom-afa',name:'VI BCOM AFA',match:/(^|[^A-Z])(VI|6)\s*B\.?\s?COM.*AFA/i,end:'2027-03-05',thirdSat:true,
+ {id:'6bcom-afa',name:'VI BCOM AFA',match:/(^|[^A-Z])(VI|6)\s*B\.?\s?COM.*AFA/i,end:'2027-03-05',thirdSat:true,workdays:[{date:'2026-12-19',label:'Third Saturday working day'}],
+  was:['["2027-03-05",true,[["2026-12-23","2027-01-03"],["2027-01-04","2027-01-09"],["2027-01-14","2027-01-14"],["2027-01-26","2027-01-26"],["2027-03-06","2027-03-06"]]]'],
   holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation'},{from:'2027-01-04',to:'2027-01-09',label:'Mid-sem exams (no classes)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'},{from:'2027-01-26',to:'2027-01-26',label:'Republic Day'},{from:'2027-03-06',to:'2027-03-06',label:'Maha Shivaratri'}],
   subjects:{BF:['BEHAVIOURAL FINANCE','THEORY'],DLN:['DEEP LEARNING AND NATURAL LANGUAGE PROCESSING','THEORY'],DMHA:['DIGITAL MARKETING AND HUMAN RESOURCES APPLICATIONS','THEORY'],
    RMD:['RISK MANAGEMENT & DERIVATIVES','THEORY'],TL:['TAXATION LAWS -II','THEORY'],MEN:['MENTORING','THEORY']},
@@ -399,7 +408,7 @@ function usePreset(p,pr,full){
   // the class calendar only fills a profile that has none yet; holidays and term end set by hand are kept
   // the class calendar replaces a calendar only while it is empty, borrowed from another profile, or still an untouched preset calendar;
   // holidays, term end or third-Saturday set by hand are kept
-  if(full&&(!p.holidays.length||p.calFrom==='inherited'||calOf(p)===calOf(PRESETS.find(x=>x.id===p.calFrom)))){p.holidays=JSON.parse(JSON.stringify(pr.holidays));p.end=pr.end;p.thirdSat=pr.thirdSat;p.calFrom=pr.id}
+  if(full&&(!p.holidays.length||p.calFrom==='inherited'||calOf(p)===calOf(PRESETS.find(x=>x.id===p.calFrom)))){p.holidays=JSON.parse(JSON.stringify(pr.holidays));p.workdays=JSON.parse(JSON.stringify(pr.workdays||[]));p.end=pr.end;p.thirdSat=pr.thirdSat;p.calFrom=pr.id}
   p.preset=pr.id;
 }
 // automatic mode: follow the class CUE reports for the profile linked to CUE
@@ -479,6 +488,9 @@ function rTT(){
   <h2>Holidays &amp; term</h2>
   <div class="lst">${lst(p.holidays,o=>`<span>${esc(fD(o.from))}${o.to&&o.to!==o.from?' – '+esc(fD(o.to)):''}</span><span>${esc(o.label||'')}</span>`,'hdel')}</div>
   <div class="form"><label class="lbl">From<input type="date" id="hf"></label><label class="lbl">To<input type="date" id="ht"></label><label class="lbl">Label<input id="hl" placeholder="Holiday"></label><button class="pri" data-act="hadd">Add holiday</button></div>
+  <h2>Working Saturdays</h2><p class="sub">Third Saturdays that are working days, so their classes still count.</p>
+  <div class="lst">${lst(p.workdays||[],o=>`<span>${esc(fD(o.date))}</span><span>${esc(o.label||'')}</span>`,'wdel')}</div>
+  <div class="form"><label class="lbl">Date<input type="date" id="wd"></label><label class="lbl">Label<input id="wl" placeholder="Working day"></label><button class="pri" data-act="wadd">Add working day</button></div>
   <div class="row" style="margin-top:18px"><label class="row"><input type="checkbox" id="thirdsat" style="width:22px;height:22px;min-height:0" ${p.thirdSat?'checked':''}> Third Saturday of every month is a holiday</label></div>
   <div class="row" style="margin-top:10px"><label class="lbl" for="enddate">Last day of classes</label><input type="date" id="enddate" value="${esc(p.end)}"></div>`;
 }
@@ -531,12 +543,14 @@ document.addEventListener('click',e=>{
   else if(a==='xdel'){p.extras.splice(i,1);save()}
   else if(a==='kdel'){p.cancels.splice(i,1);save()}
   else if(a==='hdel'){p.holidays.splice(i,1);save()}
+  else if(a==='wdel'){(p.workdays||[]).splice(i,1);save()}
   else if(a==='xadd'){const date=$('#xd').value,t=$('#xt').value;if(!date||!t||!$('#xs').value){$('#xd').focus();return}p.extras.push({id:uid(),date,t,s:$('#xs').value,n:Math.min(12,Math.max(1,Math.floor(+$('#xn').value||1)))});MSG='Extra class added.';save()}
   else if(a==='kadd'){const date=$('#kd').value;if(!date){$('#kd').focus();return}p.cancels.push({date,s:$('#ks').value,label:$('#kl').value.trim()});MSG='Cancellation added.';save()}
   else if(a==='hadd'){const f=$('#hf').value;if(!f){$('#hf').focus();return}const t=$('#ht').value||f;p.holidays.push({from:f<=t?f:t,to:f<=t?t:f,label:$('#hl').value.trim()||'Holiday'});save()}
+  else if(a==='wadd'){const w=$('#wd').value;if(!w){$('#wd').focus();return}p.workdays=p.workdays||[];if(!p.workdays.some(x=>x.date===w))p.workdays.push({date:w,label:$('#wl').value.trim()||'Working day'});save()}
   else if(a==='puse'){S.active=id;calcDay=null;calcSel.clear();LOG={};UNDO=null;IMP=null;save()}
   else if(a==='pdel'){if(!arm('P'+id))return;{const q=S.profiles.find(x=>x.id===id),A=LIVE.attendance;if(q?.cueReg&&A?.reg===q.cueReg){S.dropped=S.dropped||{};S.dropped[q.cueReg]=A.at}}S.profiles=S.profiles.filter(q=>q.id!==id);if(S.active===id){S.active=S.profiles[0].id;calcDay=null;calcSel.clear();LOG={};UNDO=null;IMP=null}save()}
-  else if(a==='padd'){IMP=null;calcDay=null;calcSel.clear();LOG={};UNDO=null;const name=$('#np').value.trim()||'New profile',cp=$('#npf').value==='copy';const q=cp?JSON.parse(JSON.stringify(p)):{asOf:nowLocal(),end:p.end,target:p.target,thirdSat:p.thirdSat,subjects:[],tt:[],holidays:JSON.parse(JSON.stringify(p.holidays)),extras:[],cancels:[]};
+  else if(a==='padd'){IMP=null;calcDay=null;calcSel.clear();LOG={};UNDO=null;const name=$('#np').value.trim()||'New profile',cp=$('#npf').value==='copy';const q=cp?JSON.parse(JSON.stringify(p)):{asOf:nowLocal(),end:p.end,target:p.target,thirdSat:p.thirdSat,subjects:[],tt:[],holidays:JSON.parse(JSON.stringify(p.holidays)),workdays:JSON.parse(JSON.stringify(p.workdays||[])),extras:[],cancels:[]};
     Object.assign(q,{id:'p'+uid(),name,skips:[],source:'New profile',asOf:nowLocal(),cue:false,liveAt:0});delete q.cueReg;q.subjects.forEach(s=>{s.att=0;s.cond=0});S.profiles.push(q);S.active=q.id;UI.tab='upd';MSG='Profile created. Enter its current counts below or drop its report.';save()}
   else if(a==='copy'){const t=$('#bk').value;try{navigator.clipboard.writeText(t).then(()=>{MSG='Copied.';render()},()=>{MSG='Copy was blocked. Select the text and copy it yourself.';render()})}catch(x){MSG='Copy was blocked. Select the text and copy it yourself.';render()}}
   else if(a==='load'){if(ARM!=='B')BK=$('#bk').value;const txt=BK;if(!arm('B')){MSG='Loading replaces every profile on this board. Tap Load again to go ahead.';render();$('#bk').value=txt;return}const old=JSON.stringify(S);try{const n=JSON.parse(txt);

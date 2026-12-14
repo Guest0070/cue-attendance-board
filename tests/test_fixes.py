@@ -238,7 +238,7 @@ def test_auto_timetable_fills_empty_calendar(page):
     open_board(page, [p])
     live(page, {'attendance': {'at': 2, 'rows': [ROW('MANAGEMENT ACCOUNTING', 10, 15)]}, 'cueClass': '6BBA B BYC'})
     q = saved(page)['profiles'][0]
-    assert q['end'] == '2027-01-25' and len(q['holidays']) == 2
+    assert q['end'] == '2027-03-05' and len(q['holidays']) == 5 and q['workdays'][0]['date'] == '2026-12-19'
 
 
 def test_old_profile_with_own_timetable_stays_manual(page):

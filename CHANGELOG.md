@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.2 — even-semester calendar
+
+- 6BBA B term end moved from 25 Jan to Fri 5 Mar 2027 (last instruction day). Both class calendars now follow the UG even-semester calendar: Christmas vacation 23 Dec–3 Jan, mid-sem exams 4–9 Jan (no classes), Makara Sankranti 14 Jan, Republic Day 26 Jan, Maha Shivaratri 6 Mar.
+- Working Saturdays: a third Saturday can be marked as a working day so its classes still count (Holidays & term, Timetable tab). Sat 19 Dec is one in both class calendars.
+- Profiles still on the old built-in calendar move to the new one on load; a term end or holidays changed by hand are kept.
+
 ## 2.5.1 — bug hunt 1
 
 Found by two code reviewers and a breaker, each checked by hand before fixing. Every fix has a test in `tests/`.
