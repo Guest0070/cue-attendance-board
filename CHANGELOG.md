@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.0 — board updates itself
+
+- "Open full board" in the popup now opens the website, which always runs the newest board. Board fixes reach every PC without reinstalling the extension.
+- The website and the extension share one saved board: the website takes the extension's saved board on first open, and every save goes back to the extension. The newest copy wins. Nothing leaves the browser.
+- The extension itself (reading CUE) still updates only when it is reloaded.
+
 ## 2.5.4 — 6BBA B Predictive Analytics practical
 
 - CUE reports Predictive Analytics in Finance as a Theory and a Practical row and marks both for every class, but the 6BBA B timetable gave the weekly slots to Theory only, so Practical showed "no classes in the timetable". Both slots (Tue 10:00, Fri 1:00) now count for Theory and Practical.

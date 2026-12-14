@@ -22,6 +22,10 @@ A Chrome extension for CHRIST University students. It pulls your live attendance
 
 ## Website
 
+"Open full board" in the popup opens the website, so board updates arrive on their own. The extension
+and the website keep the same saved board, so nothing is lost switching between them. Only changes to
+how the extension reads CUE need a reload of the extension.
+
 The same board runs as a website. Without the extension it works as a planner you update by hand.
 With the extension installed in the same browser, it shows your live CUE numbers and its Refresh
 button fetches fresh ones. The extension passes data to the page inside your browser; nothing is

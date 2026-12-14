@@ -10,11 +10,18 @@ const Store={
     let d={};try{d.board=JSON.parse(localStorage.getItem('cue-board')||'null')}catch(e){}
     cb(d);
   },
-  saveBoard(b){if(EXT)chrome.storage.local.set({board:b},()=>{if(chrome.runtime.lastError)alertSave()});else try{localStorage.setItem('cue-board',JSON.stringify(b))}catch(e){alertSave()}},
+  saveBoard(b){if(EXT)chrome.storage.local.set({board:b},()=>{if(chrome.runtime.lastError)alertSave()});else{try{localStorage.setItem('cue-board',JSON.stringify(b))}catch(e){alertSave()}
+    // the extension keeps its own copy too, so the website and the extension's board stay the same
+    if(hasBridge())window.postMessage({__cueCmd:'saveBoard',board:b},location.origin)}},
   // another open board tab saved: take its newer copy so this tab can't overwrite it with old data
   onBoard(fn){
     if(EXT)return chrome.storage.onChanged.addListener((ch,area)=>{if(area==='local'&&ch.board?.newValue)fn(ch.board.newValue)});
     addEventListener('storage',e=>{if(e.key==='cue-board'&&e.newValue)try{fn(JSON.parse(e.newValue))}catch(x){}});
+    // the board saved in the extension (its own board page, or this site on another visit)
+    addEventListener('message',e=>{if(e.source!==window||!e.data||e.data.__cueBoard!==1||!e.data.board)return;const n=e.data.board;
+      // kept here too, so the next visit opens with it even before the extension answers
+      try{const o=JSON.parse(localStorage.getItem('cue-board')||'null');if(n.v===2&&Array.isArray(n.profiles)&&n.profiles.length&&(!o||(+n.savedAt||0)>(+o.savedAt||0)))localStorage.setItem('cue-board',JSON.stringify(n))}catch(x){}
+      fn(n)});
   },
   onLive(fn){
     if(EXT)return chrome.storage.onChanged.addListener((ch,area)=>{if(area!=='local')return;const o={};let hit=0;for(const k of LKEYS)if(ch[k]){o[k]=ch[k].newValue;hit=1}if(hit)fn(o)});

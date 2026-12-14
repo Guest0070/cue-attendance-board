@@ -81,7 +81,7 @@ $('#tgt').addEventListener('change', (e) => {
 });
 
 $('#refresh').addEventListener('click', async () => flash(await cueRefresh()));
-$('#board').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('board.html') }));
+$('#board').addEventListener('click', () => chrome.tabs.create({ url: 'https://guest0070.github.io/cue-attendance-board/' }));
 
 $('#copyJson').addEventListener('click', () => copy(JSON.stringify({ attendance: D.attendance || null, overall: D.overall || null, profile: D.profile || null }, null, 2), 'Copied as JSON.'));
 $('#copyLog').addEventListener('click', () => copy((D.log || []).map((l) => `${new Date(l.at).toISOString()} ${l.status} ${l.ep}`).join('\n'), 'List copied.'));
