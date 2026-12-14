@@ -63,3 +63,15 @@ def test_spare_bunks_to_85(page):
 def test_no_85_column_when_target_is_85_or_more(page):
     open_board(page, [profile(subjects=[subj('A', 18, 20)], target=85)])
     assert 'Spare to 85%' not in page.inner_text('#main')
+
+
+def test_6bba_predictive_analytics_practical_has_a_slot(page):
+    open_board(page, [profile(cue=True, ttMode='auto')])
+    rows = [{'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Theory', 'att': 8, 'cond': 9},
+            {'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Practical', 'att': 7, 'cond': 9}]
+    live(page, {'attendance': {'at': 2, 'rows': rows}, 'cueClass': '6BBA B BYC'})
+    q = page.evaluate("()=>JSON.parse(localStorage.getItem('cue-board')).profiles[0]")
+    by = {s['id']: s['type'] for s in q['subjects']}
+    slots = {(e['d'], e['t']): by[e['s']] for e in q['tt'] if e['s'] in by and 'PRAC' in by[e['s']] or (e['d'], e['t']) == (2, '10:00')}
+    assert slots[(5, '13:00')] == 'PRACTICAL' and slots[(2, '10:00')] == 'THEORY'
+    assert 'no classes in the timetable' not in page.inner_text('#main')
