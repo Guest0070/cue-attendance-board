@@ -2,7 +2,7 @@
 
 ## 2.5.4 — 6BBA B Predictive Analytics practical
 
-- CUE reports Predictive Analytics in Finance as a Theory and a Practical row, but the 6BBA B timetable gave both weekly slots to Theory, so Practical showed "no classes in the timetable". Tue 10:00 is now Theory and Fri 1:00 Practical.
+- CUE reports Predictive Analytics in Finance as a Theory and a Practical row and marks both for every class, but the 6BBA B timetable gave the weekly slots to Theory only, so Practical showed "no classes in the timetable". Both slots (Tue 10:00, Fri 1:00) now count for Theory and Practical.
 
 ## 2.5.3 — spare bunks to 85%
 

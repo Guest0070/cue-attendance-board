@@ -375,7 +375,7 @@ const PRESETS=[
   holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation (reopens Mon 4 Jan)'},{from:'2027-01-04',to:'2027-01-09',label:'Mid-sem exams (no classes)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'},{from:'2027-01-26',to:'2027-01-26',label:'Republic Day'},{from:'2027-03-06',to:'2027-03-06',label:'Maha Shivaratri'}],
   subjects:{FM:['FINANCIAL MODELLING','THEORY'],DER:['DERIVATIVES','THEORY'],GBF:['GLOBAL BUSINESS FINANCE','THEORY'],CV:['CORPORATE VALUATION','THEORY'],
    PAT:['PREDICTIVE ANALYTICS IN FINANCE','THEORY'],PAP:['PREDICTIVE ANALYTICS IN FINANCE','PRACTICAL'],MA:['MANAGEMENT ACCOUNTING','THEORY'],LGE:['LAW, GOVERNANCE AND ETHICS','THEORY'],PRJ:['PROJECT','PRACTICAL']},
-  tt:'1 10:00 FM|1 11:00 DER|1 14:00 GBF|1 15:00 CV|2 10:00 PAT|2 15:00 MA|3 10:00 FM|3 11:00 DER|3 15:00 LGE|4 10:00 MA|4 11:00 DER|4 13:00 LGE|4 14:00 PRJ|4 15:00 GBF|5 10:00 MA|5 11:00 FM|5 13:00 PAP|5 15:00 CV|6 09:00 CV|6 11:00 LGE|6 12:00 GBF'},
+  tt:'1 10:00 FM|1 11:00 DER|1 14:00 GBF|1 15:00 CV|2 10:00 PAT|2 10:00 PAP|2 15:00 MA|3 10:00 FM|3 11:00 DER|3 15:00 LGE|4 10:00 MA|4 11:00 DER|4 13:00 LGE|4 14:00 PRJ|4 15:00 GBF|5 10:00 MA|5 11:00 FM|5 13:00 PAT|5 13:00 PAP|5 15:00 CV|6 09:00 CV|6 11:00 LGE|6 12:00 GBF'},
  {id:'6bcom-afa',name:'VI BCOM AFA',match:/(^|[^A-Z])(VI|6)\s*B\.?\s?COM.*AFA/i,end:'2027-03-05',thirdSat:true,workdays:[{date:'2026-12-19',label:'Third Saturday working day'}],
   was:['["2027-03-05",true,[["2026-12-23","2027-01-03"],["2027-01-04","2027-01-09"],["2027-01-14","2027-01-14"],["2027-01-26","2027-01-26"],["2027-03-06","2027-03-06"]]]'],
   holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation'},{from:'2027-01-04',to:'2027-01-09',label:'Mid-sem exams (no classes)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'},{from:'2027-01-26',to:'2027-01-26',label:'Republic Day'},{from:'2027-03-06',to:'2027-03-06',label:'Maha Shivaratri'}],
@@ -408,7 +408,10 @@ function usePreset(p,pr,full){
     if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:!(p.cue&&LIVE.attendance?.rows?.length)};p.subjects.push(s)}
     map[k]=s.id;
   }
-  p.tt=pr.tt.split('|').map(x=>{const[d,t,k]=x.split(' ');return{d:+d,t,s:map[k]}});
+  // CUE marks Theory and Practical of some courses together (6BBA B Predictive Analytics), so one slot can hold both;
+  // if both land on the same subject the slot is kept once
+  const seenTT=new Set();
+  p.tt=pr.tt.split('|').map(x=>{const[d,t,k]=x.split(' ');return{d:+d,t,s:map[k]}}).filter(e=>{const k=e.d+' '+e.t+' '+e.s;if(seenTT.has(k))return false;seenTT.add(k);return true});
   // the class calendar only fills a profile that has none yet; holidays and term end set by hand are kept
   // the class calendar replaces a calendar only while it is empty, borrowed from another profile, or still an untouched preset calendar;
   // holidays, term end or third-Saturday set by hand are kept

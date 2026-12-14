@@ -65,13 +65,23 @@ def test_no_85_column_when_target_is_85_or_more(page):
     assert 'Spare to 85%' not in page.inner_text('#main')
 
 
-def test_6bba_predictive_analytics_practical_has_a_slot(page):
+def test_6bba_predictive_analytics_theory_and_practical_share_slots(page):
+    # CUE marks both rows for every class, so both subjects sit in both slots
     open_board(page, [profile(cue=True, ttMode='auto')])
     rows = [{'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Theory', 'att': 8, 'cond': 9},
-            {'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Practical', 'att': 7, 'cond': 9}]
+            {'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Practical', 'att': 8, 'cond': 9}]
     live(page, {'attendance': {'at': 2, 'rows': rows}, 'cueClass': '6BBA B BYC'})
     q = page.evaluate("()=>JSON.parse(localStorage.getItem('cue-board')).profiles[0]")
-    by = {s['id']: s['type'] for s in q['subjects']}
-    slots = {(e['d'], e['t']): by[e['s']] for e in q['tt'] if e['s'] in by and 'PRAC' in by[e['s']] or (e['d'], e['t']) == (2, '10:00')}
-    assert slots[(5, '13:00')] == 'PRACTICAL' and slots[(2, '10:00')] == 'THEORY'
+    ty = {s['id']: s['type'] for s in q['subjects']}
+    pa = sorted((e['d'], e['t'], ty[e['s']]) for e in q['tt'] if 'PREDICTIVE' in next(s['rname'] for s in q['subjects'] if s['id'] == e['s']))
+    assert pa == [(2, '10:00', 'PRACTICAL'), (2, '10:00', 'THEORY'), (5, '13:00', 'PRACTICAL'), (5, '13:00', 'THEORY')]
     assert 'no classes in the timetable' not in page.inner_text('#main')
+
+
+def test_6bba_single_predictive_analytics_row_not_doubled(page):
+    open_board(page, [profile(cue=True, ttMode='auto')])
+    rows = [{'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Theory', 'att': 8, 'cond': 9}]
+    live(page, {'attendance': {'at': 2, 'rows': rows}, 'cueClass': '6BBA B BYC'})
+    q = page.evaluate("()=>JSON.parse(localStorage.getItem('cue-board')).profiles[0]")
+    keys = [(e['d'], e['t'], e['s']) for e in q['tt']]
+    assert len(keys) == len(set(keys))
