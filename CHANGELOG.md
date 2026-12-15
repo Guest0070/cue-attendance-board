@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.0 — medical leave and co-curricular
+
+- Medical leave follows CHRIST's rule as CUE states it: it counts only towards the overall aggregate, only when that is from 74.50% to 84.49%, and lifts it to 85% at most. The overall spare bunks (to your target and to 85%) and the term-end figure include it; each subject's own numbers don't, because CUE gives medical leave only as an overall total.
+- Co-curricular hours always count. They are added to a subject's attended hours when CUE's attended figure leaves them out, never twice.
+- 6BBA B Predictive Analytics: back to one slot each (Tue 10:00 Theory, Fri 1:00 Practical). CUE marks each class as either Theory or Practical, not both, so the 2.5.4 shared slots counted every class twice.
+
 ## 2.6.0 — board updates itself
 
 - "Open full board" in the popup now opens the website, which always runs the newest board. Board fixes reach every PC without reinstalling the extension.

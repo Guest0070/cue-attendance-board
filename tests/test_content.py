@@ -29,3 +29,20 @@ def test_attendance_carries_who_was_signed_in():
 def test_null_rows_do_not_stop_saving():
     s = feed('getCourseWiseAttendance', [None, {'courseName': 'Y', 'courseTypeDetails': [None, {'attendanceType': 'Theory', 'subjectClassesAttended': 3, 'subjectClassesHeld': 4}]}])
     assert s['attendance']['rows'] == [{'name': 'Y', 'code': '', 'type': 'Theory', 'att': 3, 'cond': 4}]
+
+
+def test_cocurricular_added_when_cue_attended_leaves_it_out():
+    # 10/20 attended + 2 co-curricular = 60%: CUE's percentage includes them, its attended hours don't
+    s = feed('getCourseWiseAttendance', [{'courseName': 'X', 'totalHoursAttended': 10, 'totalHoursScheduled': 20, 'totalPercentage': 60, 'cocurricularHours': 2}])
+    r = s['attendance']['rows'][0]
+    assert r['att'] == 12 and r['co'] == 2
+
+
+def test_cocurricular_not_doubled_when_already_in_attended():
+    s = feed('getCourseWiseAttendance', [{'courseName': 'X', 'totalHoursAttended': 12, 'totalHoursScheduled': 20, 'totalPercentage': 60, 'cocurricularHours': 2}])
+    assert s['attendance']['rows'][0]['att'] == 12
+
+
+def test_overall_keeps_medical_and_cocurricular_hours():
+    s = feed('getAttendanceCount', {'scheduledHours': 131, 'presentCount': 99, 'cocurricularCount': 1, 'medicalLeaveCount': 4, 'overallPercentage': 75.57})
+    assert s['overall']['medical'] == 4 and s['overall']['co'] == 1

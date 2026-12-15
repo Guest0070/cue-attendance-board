@@ -65,16 +65,16 @@ def test_no_85_column_when_target_is_85_or_more(page):
     assert 'Spare to 85%' not in page.inner_text('#main')
 
 
-def test_6bba_predictive_analytics_theory_and_practical_share_slots(page):
-    # CUE marks both rows for every class, so both subjects sit in both slots
+def test_6bba_predictive_analytics_one_slot_each(page):
+    # CUE marks each PA class as either Theory or Practical (4 + 4 of 8 so far), so one weekly slot each
     open_board(page, [profile(cue=True, ttMode='auto')])
-    rows = [{'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Theory', 'att': 8, 'cond': 9},
-            {'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Practical', 'att': 8, 'cond': 9}]
+    rows = [{'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Theory', 'att': 3, 'cond': 4},
+            {'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Practical', 'att': 3, 'cond': 4}]
     live(page, {'attendance': {'at': 2, 'rows': rows}, 'cueClass': '6BBA B BYC'})
     q = page.evaluate("()=>JSON.parse(localStorage.getItem('cue-board')).profiles[0]")
-    ty = {s['id']: s['type'] for s in q['subjects']}
-    pa = sorted((e['d'], e['t'], ty[e['s']]) for e in q['tt'] if 'PREDICTIVE' in next(s['rname'] for s in q['subjects'] if s['id'] == e['s']))
-    assert pa == [(2, '10:00', 'PRACTICAL'), (2, '10:00', 'THEORY'), (5, '13:00', 'PRACTICAL'), (5, '13:00', 'THEORY')]
+    ty = {s['id']: s['type'] for s in q['subjects'] if 'PREDICTIVE' in s['rname']}
+    pa = sorted((e['d'], e['t'], ty[e['s']]) for e in q['tt'] if e['s'] in ty)
+    assert pa == [(2, '10:00', 'THEORY'), (5, '13:00', 'PRACTICAL')]
     assert 'no classes in the timetable' not in page.inner_text('#main')
 
 
@@ -85,3 +85,28 @@ def test_6bba_single_predictive_analytics_row_not_doubled(page):
     q = page.evaluate("()=>JSON.parse(localStorage.getItem('cue-board')).profiles[0]")
     keys = [(e['d'], e['t'], e['s']) for e in q['tt']]
     assert len(keys) == len(set(keys))
+
+
+
+def _medical_board(page, att, cond, medical):
+    tt = [{'d': d, 't': '10:00', 's': 'A'} for d in range(1, 6)]
+    open_board(page, [profile(cue=True, subjects=[subj('A', att, cond)], tt=tt, end='2026-12-31', target=80)])
+    live(page, {'overall': {'present': att, 'held': cond, 'pct': att / cond * 100, 'medical': medical}})
+
+
+def test_medical_leave_lifts_overall_inside_the_band(page):
+    _medical_board(page, 80, 100, 6)
+    main = page.inner_text('#main')
+    assert '6 h of medical leave' in main and 'counting 6 h medical leave' in main
+    O = page.evaluate("()=>{const O=stats(['A'],new Set());return [O.a,O.c,O.N,medBudget(O,0.8,6),medBudget(O,0.8,0)]}")
+    a, c, n, with_med, without = O
+    assert with_med == min(n, int(a + n + 6 - 0.8 * (c + n) + 1e-9), int(a + n - 0.745 * (c + n) + 1e-9))
+    assert with_med > without
+
+
+def test_medical_rule_edges(page):
+    open_board(page, [profile()])
+    assert page.evaluate("()=>withMed(74,100,10)") == 0.74          # below 74.5%: no help
+    assert abs(page.evaluate("()=>withMed(75,100,5)") - 0.80) < 1e-9  # inside: added
+    assert page.evaluate("()=>withMed(80,100,10)") == 0.85          # capped at 85%
+    assert page.evaluate("()=>withMed(85,100,5)") == 0.85           # from 84.5%: not applied

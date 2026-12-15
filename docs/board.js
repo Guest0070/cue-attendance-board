@@ -135,6 +135,19 @@ function build(){
 }
 let DAYS=[],FLAT=[];
 const HI=0.85,hiOn=()=>X()<HI-1e-9;
+// CHRIST's rule (CUE, Attendance Information): medical leave counts only towards the overall aggregate, at the end of the
+// semester, and only when that aggregate (with co-curricular) is from 74.50% up to 84.49%; it can lift it to 85% at most.
+// Co-curricular hours always count and are already in the attended hours.
+const MLO=0.745,MHI=0.845;
+function medHrs(){const p=C(),V=LIVE.overall;return p.cue&&V&&+V.medical>0?+V.medical:0}
+function withMed(a,c,M){if(!c)return NaN;const r=a/c;return M>0&&r>=MLO-1e-9&&r<MHI?Math.max(r,Math.min(HI,(a+M)/c)):r}
+// spare bunks over the rest of term to finish at x overall, once medical leave is counted
+function medBudget(O,x,M){
+  const base=Math.min(O.N,Math.floor(O.a+O.N-x*(O.c+O.N)+1e-9));
+  if(!(M>0)||x<=MLO+1e-9||x>HI+1e-9)return base;
+  const b=Math.min(O.N,Math.floor(O.a+O.N+M-x*(O.c+O.N)+1e-9),Math.floor(O.a+O.N-MLO*(O.c+O.N)+1e-9));
+  return Math.max(base,b);
+}
 function stats(ids,skip,upto){
   const x=X();let a=0,c=0;
   for(const id of ids){const s=sub(id);if(s){a+=+s.att||0;c+=+s.cond||0}}
@@ -250,16 +263,20 @@ function render(){
 // CUE's own overall figure, shown beside the board's sum so any gap is visible
 function cueLine(p,O){
   const V=LIVE.overall;if(!p.cue||!V||V.held==null)return '';
-  const same=+V.present===O.a&&+V.held===O.c;
+  const same=(+V.present===O.a||+V.present+(+V.co||0)===O.a)&&+V.held===O.c;
   return `<div class="lbl" style="margin-top:6px">CUE shows <b class="${same?'':'red'}">${esc(Number(V.pct).toFixed(2))}%</b> (${esc(V.present)}/${esc(V.held)})${same?'':'. The board’s subjects don’t add up to CUE’s total: check Update → Counts by subject for a row that shouldn’t count.'}</div>`;
 }
 function rOv(){
-  const p=C(),x=X(),skip=new Set(p.skips),ids=counted(),O=stats(ids,skip),left=O.budget-O.planned;
+  const p=C(),x=X(),skip=new Set(p.skips),ids=counted(),O=stats(ids,skip),M=medHrs();
+  if(M>0){O.budget=medBudget(O,x,M);O.budget85=medBudget(O,HI,M);O.end=withMed(O.a+O.A,O.c+O.N,M);O.max=withMed(O.a+O.N,O.c+O.N,M)}
+  const left=O.budget-O.planned;
   const facts=[[O.safeNow,`classes you can bunk in a row from now and still be at ${p.target}%`],
     [left,`spare bunks before term end to finish at ${p.target}%`+(O.planned?` (after the ${O.planned} in your plan)`:'')],
     ...(hiOn()?[[O.max>=HI?O.budget85-O.planned:'—',`spare bunks before term end to finish at 85%`+(O.planned?' (after your plan)':'')]]:[]),
-    [isFinite(O.end)?(O.end*100).toFixed(1)+'%':'—','at term end'+(O.planned?' with your plan':' if you attend everything')]];
-  const al=[],noSlot=DAYS.some(d=>!d.hol)?ids.filter(id=>stats([id],skip).N===0&&sub(id).cond>0&&!/EXTRA/i.test(sub(id).type)):[];
+    [isFinite(O.end)?(O.end*100).toFixed(1)+'%':'—','at term end'+(O.planned?' with your plan':' if you attend everything')+(M>0?`, counting ${M} h medical leave`:'')]];
+  const al=[];
+  if(M>0)al.push(`You have <b>${M} h</b> of medical leave on CUE. It counts only towards overall, and only if you finish between 74.5% and 85% (it can lift you to 85% at most), so the overall spare bunks and term-end figure include it. Each subject's own numbers don't.`);
+  const noSlot=DAYS.some(d=>!d.hol)?ids.filter(id=>stats([id],skip).N===0&&sub(id).cond>0&&!/EXTRA/i.test(sub(id).type)):[];
   if(noSlot.length)al.push(`<b>${noSlot.map(id=>esc(nm(id))).join(', ')}</b> ${noSlot.length>1?'have':'has'} no classes in the timetable, so ${noSlot.length>1?'they are':'it is'} projected as if no more classes happen, and the overall projection is too low. Add ${noSlot.length>1?'their':'its'} slots in Timetable.`);
   if(O.now<x)al.push(O.reach?`Overall is below ${esc(p.target)}%: attend <b>${O.need}</b> in a row and you get there on <b>${esc(fD(O.reach))}</b>.`:`Overall can't reach ${p.target}% by term end${noSlot.length?' on the current timetable':''}; the best you can do is ${P(O.max)}.`);
   for(const id of ids){const s=stats([id],skip);if(s.c&&s.max<x&&!noSlot.includes(id))al.push(`<b>${esc(nm(id))}</b> can't reach ${p.target}% by term end on the timetable; the best is ${P(s.max)}. Ask about extra classes, then add them in Timetable.`)}
@@ -382,7 +399,7 @@ const PRESETS=[
   holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation (reopens Mon 4 Jan)'},{from:'2027-01-04',to:'2027-01-09',label:'Mid-sem exams (no classes)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'},{from:'2027-01-26',to:'2027-01-26',label:'Republic Day'},{from:'2027-03-06',to:'2027-03-06',label:'Maha Shivaratri'}],
   subjects:{FM:['FINANCIAL MODELLING','THEORY'],DER:['DERIVATIVES','THEORY'],GBF:['GLOBAL BUSINESS FINANCE','THEORY'],CV:['CORPORATE VALUATION','THEORY'],
    PAT:['PREDICTIVE ANALYTICS IN FINANCE','THEORY'],PAP:['PREDICTIVE ANALYTICS IN FINANCE','PRACTICAL'],MA:['MANAGEMENT ACCOUNTING','THEORY'],LGE:['LAW, GOVERNANCE AND ETHICS','THEORY'],PRJ:['PROJECT','PRACTICAL']},
-  tt:'1 10:00 FM|1 11:00 DER|1 14:00 GBF|1 15:00 CV|2 10:00 PAT|2 10:00 PAP|2 15:00 MA|3 10:00 FM|3 11:00 DER|3 15:00 LGE|4 10:00 MA|4 11:00 DER|4 13:00 LGE|4 14:00 PRJ|4 15:00 GBF|5 10:00 MA|5 11:00 FM|5 13:00 PAT|5 13:00 PAP|5 15:00 CV|6 09:00 CV|6 11:00 LGE|6 12:00 GBF'},
+  tt:'1 10:00 FM|1 11:00 DER|1 14:00 GBF|1 15:00 CV|2 10:00 PAT|2 15:00 MA|3 10:00 FM|3 11:00 DER|3 15:00 LGE|4 10:00 MA|4 11:00 DER|4 13:00 LGE|4 14:00 PRJ|4 15:00 GBF|5 10:00 MA|5 11:00 FM|5 13:00 PAP|5 15:00 CV|6 09:00 CV|6 11:00 LGE|6 12:00 GBF'},
  {id:'6bcom-afa',name:'VI BCOM AFA',match:/(^|[^A-Z])(VI|6)\s*B\.?\s?COM.*AFA/i,end:'2027-03-05',thirdSat:true,workdays:[{date:'2026-12-19',label:'Third Saturday working day'}],
   was:['["2027-03-05",true,[["2026-12-23","2027-01-03"],["2027-01-04","2027-01-09"],["2027-01-14","2027-01-14"],["2027-01-26","2027-01-26"],["2027-03-06","2027-03-06"]]]'],
   holidays:[{from:'2026-12-23',to:'2027-01-03',label:'Christmas vacation'},{from:'2027-01-04',to:'2027-01-09',label:'Mid-sem exams (no classes)'},{from:'2027-01-14',to:'2027-01-14',label:'Makara Sankranti'},{from:'2027-01-26',to:'2027-01-26',label:'Republic Day'},{from:'2027-03-06',to:'2027-03-06',label:'Maha Shivaratri'}],
@@ -415,8 +432,7 @@ function usePreset(p,pr,full){
     if(!s){s={id:'S'+uid(),rname:rn,type:ty,short:rn.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()),att:0,cond:0,counted:!(p.cue&&LIVE.attendance?.rows?.length)};p.subjects.push(s)}
     map[k]=s.id;
   }
-  // CUE marks Theory and Practical of some courses together (6BBA B Predictive Analytics), so one slot can hold both;
-  // if both land on the same subject the slot is kept once
+  // two preset slots that land on the same subject at the same time are kept once
   const seenTT=new Set();
   p.tt=pr.tt.split('|').map(x=>{const[d,t,k]=x.split(' ');return{d:+d,t,s:map[k]}}).filter(e=>{const k=e.d+' '+e.t+' '+e.s;if(seenTT.has(k))return false;seenTT.add(k);return true});
   // the class calendar only fills a profile that has none yet; holidays and term end set by hand are kept
@@ -600,8 +616,9 @@ Store.load(d=>{
   render();
   // the fetch time alone changing is not a change worth re-drawing for
   const sig=()=>JSON.stringify(S,(k,v)=>k==='liveAt'||k==='liveMarked'?undefined:v);
-  Store.onLive(o=>{Object.assign(LIVE,o);const before=sig(),ch=applyLive(),cl=applyClass();
-    if(!(ch||cl))return drawSync();
+  Store.onLive(o=>{const m0=medHrs();Object.assign(LIVE,o);const before=sig(),ch=applyLive(),cl=applyClass();
+    // medical leave changes the overall figures, so a change there is worth a re-draw
+    if(!(ch||cl))return medHrs()!==m0?render():drawSync();
     Store.saveBoard(S);
     // re-draw only when something changed, so a routine refresh doesn't wipe what's being typed
     if(sig()!==before)render();else drawSync()});

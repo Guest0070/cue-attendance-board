@@ -38,14 +38,25 @@
       for (const c of j) {
         if (!c || typeof c !== 'object') continue;
         const types = Array.isArray(c.courseTypeDetails) ? c.courseTypeDetails : [];
+        const first = rows.length;
         if (types.length) for (const t of types.filter((t) => t && typeof t === 'object'))
           rows.push({ name: c.courseName, code: c.courseCode || '', type: typeOf(t.attendanceType), att: +t.subjectClassesAttended || 0, cond: +t.subjectClassesHeld || 0 });
         else
           rows.push({ name: c.courseName, code: c.courseCode || '', type: typeOf('', c.courseName), att: +c.totalHoursAttended || 0, cond: +c.totalHoursScheduled || 0 });
+        // co-curricular hours always count. CUE's percentage includes them ("With Co-curricular"); its
+        // attended hours may not, so they are added when the attended hours alone don't give that percentage
+        const co = +c.cocurricularHours || 0;
+        if (co > 0 && rows.length > first) {
+          const held = +c.totalHoursScheduled || 0, got = +c.totalHoursAttended || 0, pct = +c.totalPercentage;
+          const has = !held || !isFinite(pct) || Math.abs(got / held * 100 - pct) < 0.6;
+          const r = rows.slice(first).find((r) => r.type === 'Theory') || rows[first];
+          r.co = co;
+          if (!has) r.att = Math.min(r.cond, r.att + co);
+        }
       }
       if (rows.length) store.set({ attendance: { rows, at, ...who() } });
     } else if (ep === 'getAttendanceCount' && j && j.scheduledHours != null) {
-      store.set({ overall: { present: j.presentCount, held: j.scheduledHours, pct: j.overallPercentage, at } });
+      store.set({ overall: { present: j.presentCount, held: j.scheduledHours, pct: j.overallPercentage, co: +j.cocurricularCount || 0, medical: +j.medicalLeaveCount || 0, at } });
     } else if (ep === 'getLastSinkDateTime' && j && Array.isArray(j.lastSinkDate)) {
       const [y, mo, d, h = 0, mi = 0] = j.lastSinkDate;
       store.set({ cueSync: new Date(y, mo - 1, d, h, mi).getTime() });
