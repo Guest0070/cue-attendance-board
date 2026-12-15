@@ -38,8 +38,13 @@
       for (const c of j) {
         if (!c || typeof c !== 'object') continue;
         const types = Array.isArray(c.courseTypeDetails) ? c.courseTypeDetails : [];
-        const first = rows.length;
-        if (types.length) for (const t of types.filter((t) => t && typeof t === 'object'))
+        const first = rows.length, tl = types.filter((t) => t && typeof t === 'object');
+        // a course marked as Theory and Practical counts as one subject, as CUE totals it
+        if (tl.length > 1)
+          rows.push({ name: c.courseName, code: c.courseCode || '', type: [...new Set(tl.map((t) => typeOf(t.attendanceType)))].join(' + '),
+            att: c.totalHoursAttended != null ? +c.totalHoursAttended || 0 : tl.reduce((n, t) => n + (+t.subjectClassesAttended || 0), 0),
+            cond: c.totalHoursScheduled != null ? +c.totalHoursScheduled || 0 : tl.reduce((n, t) => n + (+t.subjectClassesHeld || 0), 0) });
+        else if (tl.length) for (const t of tl)
           rows.push({ name: c.courseName, code: c.courseCode || '', type: typeOf(t.attendanceType), att: +t.subjectClassesAttended || 0, cond: +t.subjectClassesHeld || 0 });
         else
           rows.push({ name: c.courseName, code: c.courseCode || '', type: typeOf('', c.courseName), att: +c.totalHoursAttended || 0, cond: +c.totalHoursScheduled || 0 });

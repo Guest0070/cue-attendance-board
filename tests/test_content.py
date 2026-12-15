@@ -46,3 +46,10 @@ def test_cocurricular_not_doubled_when_already_in_attended():
 def test_overall_keeps_medical_and_cocurricular_hours():
     s = feed('getAttendanceCount', {'scheduledHours': 131, 'presentCount': 99, 'cocurricularCount': 1, 'medicalLeaveCount': 4, 'overallPercentage': 75.57})
     assert s['overall']['medical'] == 4 and s['overall']['co'] == 1
+
+
+def test_theory_and_practical_course_is_one_row():
+    s = feed('getCourseWiseAttendance', [{'courseName': 'PA', 'totalHoursAttended': 6, 'totalHoursScheduled': 8, 'courseTypeDetails': [
+        {'attendanceType': 'Practical', 'subjectClassesAttended': 3, 'subjectClassesHeld': 4},
+        {'attendanceType': 'Theory', 'subjectClassesAttended': 3, 'subjectClassesHeld': 4}]}])
+    assert s['attendance']['rows'] == [{'name': 'PA', 'code': '', 'type': 'Practical + Theory', 'att': 6, 'cond': 8}]

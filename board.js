@@ -219,6 +219,18 @@ function liveProfile(A){
   if(!p.cue){S.profiles.forEach(q=>{if(q.cue&&!q.cueReg)q.cueOld=true;q.cue=false});p.cue=true;if(S.active===linked?.id)S.active=p.id}
   return p;
 }
+// keeps the first subject (the one with most timetable slots), moves the others' slots, extras, cancels and plan onto it
+function mergeSubjects(p,list,ty){
+  const n=id=>p.tt.filter(e=>e.s===id).length,keep=[...list].sort((a,b)=>n(b.id)-n(a.id))[0],gone=new Set(list.filter(x=>x!==keep).map(x=>x.id));
+  const seenTT=new Set();
+  p.tt=p.tt.map(e=>gone.has(e.s)?{...e,s:keep.id}:e).filter(e=>{const k=e.d+' '+e.t+' '+e.s;if(seenTT.has(k))return false;seenTT.add(k);return true});
+  for(const x of p.extras)if(gone.has(x.s))x.s=keep.id;
+  for(const c of p.cancels)if(gone.has(c.s))c.s=keep.id;
+  p.skips=[...new Set(p.skips.map(k=>{const q=k.split('|');if(gone.has(q[2])){q[2]=keep.id;return q.join('|')}return k}))];
+  p.subjects=p.subjects.filter(x=>!gone.has(x.id));
+  keep.type=ty;keep.short=String(keep.short).replace(/\s*\((t|p|theory|practical)\)\s*$/i,'');
+  return keep;
+}
 function applyLive(){
   const A=LIVE.attendance;
   if(!A||!A.rows?.length)return false;
@@ -232,6 +244,9 @@ function applyLive(){
   const nt=s=>String(s).toUpperCase().replace(/\s/g,''),added=[],seen=new Set(),off=[];
   for(const r of A.rows){
     const rn=String(r.name).toUpperCase().replace(/\s+/g,' ').trim(),ty=String(r.type).toUpperCase();
+    // a course CUE now reports as one (Theory + Practical) that the board kept as separate subjects: merge them into one
+    if(ty.includes('+')){const same=p.subjects.filter(x=>!seen.has(x.id)&&x.rname===rn&&nt(x.type)!==nt(ty));
+      if(same.length>1&&!p.subjects.some(x=>x.rname===rn&&nt(x.type)===nt(ty)))mergeSubjects(p,same,ty)}
     // a subject takes one CUE row only, so Theory and Practical of one course stay apart
     let s=p.subjects.find(x=>!seen.has(x.id)&&x.rname===rn&&nt(x.type)===nt(ty));
     if(!s){const c=p.subjects.filter(x=>!seen.has(x.id)&&x.rname===rn);if(c.length===1&&!A.rows.some(o=>o!==r&&String(o.name).toUpperCase().replace(/\s+/g,' ').trim()===rn&&nt(o.type)===nt(c[0].type)))s=c[0]}

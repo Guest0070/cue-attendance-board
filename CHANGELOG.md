@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.7.1 — one subject per course
+
+- A course CUE marks as both Theory and Practical (6BBA B Predictive Analytics) is one subject, using CUE's course total, in both weekly slots. Boards that had it as two subjects merge them on the next refresh, keeping slots, extras, cancels and planned bunks.
+
 ## 2.7.0 — medical leave and co-curricular
 
 - Medical leave follows CHRIST's rule as CUE states it: it counts only towards the overall aggregate, only when that is from 74.50% to 84.49%, and lifts it to 85% at most. The overall spare bunks (to your target and to 85%) and the term-end figure include it; each subject's own numbers don't, because CUE gives medical leave only as an overall total.

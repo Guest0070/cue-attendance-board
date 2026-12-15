@@ -65,17 +65,30 @@ def test_no_85_column_when_target_is_85_or_more(page):
     assert 'Spare to 85%' not in page.inner_text('#main')
 
 
-def test_6bba_predictive_analytics_one_slot_each(page):
-    # CUE marks each PA class as either Theory or Practical (4 + 4 of 8 so far), so one weekly slot each
+PA_ROW = {'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Practical + Theory', 'att': 6, 'cond': 8}
+
+
+def test_6bba_predictive_analytics_is_one_subject_in_both_slots(page):
     open_board(page, [profile(cue=True, ttMode='auto')])
-    rows = [{'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Theory', 'att': 3, 'cond': 4},
-            {'name': 'PREDICTIVE ANALYTICS IN FINANCE', 'type': 'Practical', 'att': 3, 'cond': 4}]
-    live(page, {'attendance': {'at': 2, 'rows': rows}, 'cueClass': '6BBA B BYC'})
+    live(page, {'attendance': {'at': 2, 'rows': [PA_ROW]}, 'cueClass': '6BBA B BYC'})
     q = page.evaluate("()=>JSON.parse(localStorage.getItem('cue-board')).profiles[0]")
-    ty = {s['id']: s['type'] for s in q['subjects'] if 'PREDICTIVE' in s['rname']}
-    pa = sorted((e['d'], e['t'], ty[e['s']]) for e in q['tt'] if e['s'] in ty)
-    assert pa == [(2, '10:00', 'THEORY'), (5, '13:00', 'PRACTICAL')]
+    pa = [s for s in q['subjects'] if 'PREDICTIVE' in s['rname']]
+    assert len(pa) == 1 and (pa[0]['att'], pa[0]['cond']) == (6, 8)
+    assert sorted((e['d'], e['t']) for e in q['tt'] if e['s'] == pa[0]['id']) == [(2, '10:00'), (5, '13:00')]
     assert 'no classes in the timetable' not in page.inner_text('#main')
+
+
+def test_separate_theory_and_practical_get_merged(page):
+    subs = [dict(subj('PAT', 3, 4), rname='PREDICTIVE ANALYTICS IN FINANCE', type='THEORY', short='Pred. Analytics (T)'),
+            dict(subj('PAP', 3, 4), rname='PREDICTIVE ANALYTICS IN FINANCE', type='PRACTICAL', short='Pred. Analytics (P)')]
+    tt = [{'d': 2, 't': '10:00', 's': 'PAT'}, {'d': 5, 't': '13:00', 's': 'PAP'}]
+    open_board(page, [profile(cue=True, subjects=subs, tt=tt, skips=['2026-12-11|13:00|PAP'])])
+    live(page, {'attendance': {'at': 2, 'rows': [PA_ROW]}})
+    q = page.evaluate("()=>JSON.parse(localStorage.getItem('cue-board')).profiles[0]")
+    assert [(s['id'], s['short'], s['att'], s['cond']) for s in q['subjects']] == [('PAT', 'Pred. Analytics', 6, 8)]
+    assert sorted((e['d'], e['s']) for e in q['tt']) == [(2, 'PAT'), (5, 'PAT')]
+    assert q['skips'] == ['2026-12-11|13:00|PAT']
+    assert 'no longer counted' not in page.inner_text('#toast')
 
 
 def test_6bba_single_predictive_analytics_row_not_doubled(page):
