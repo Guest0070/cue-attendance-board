@@ -68,6 +68,7 @@ function fixProfile(q,base){
   q.tt=arr(q.tt).filter(e=>e&&TRE.test(e.t)&&+e.d>=0&&+e.d<=6).map(e=>({d:+e.d,t:e.t,s:str(e.s)}));
   q.holidays=arr(q.holidays).filter(h=>h&&DRE.test(h.from)).map(h=>{const to=DRE.test(h.to)?h.to:h.from;return{from:h.from<=to?h.from:to,to:h.from<=to?to:h.from,label:str(h.label)}});
   q.extras=arr(q.extras).filter(x=>x&&DRE.test(x.date)&&TRE.test(x.t)).map(x=>({id:str(x.id)||uid(),date:x.date,t:x.t,s:str(x.s),n:Math.min(12,Math.max(1,Math.floor(+x.n||1)))}));
+  q.medx=Math.max(0,Math.min(500,+q.medx||0));
   q.workdays=arr(q.workdays).filter(w=>w&&DRE.test(w.date)).map(w=>({date:w.date,label:str(w.label)}));
   q.cancels=arr(q.cancels).filter(c=>c&&DRE.test(c.date)).map(c=>({date:c.date,s:str(c.s||'ALL'),label:str(c.label)}));
   q.skips=arr(q.skips).map(str);
@@ -139,7 +140,9 @@ const HI=0.85,hiOn=()=>X()<HI-1e-9;
 // semester, and only when that aggregate (with co-curricular) is from 74.50% up to 84.49%; it can lift it to 85% at most.
 // Co-curricular hours always count and are already in the attended hours.
 const MLO=0.745,MHI=0.845;
-function medHrs(){const p=C(),V=LIVE.overall;return p.cue&&V&&+V.medical>0?+V.medical:0}
+function cueMed(){const p=C(),V=LIVE.overall;return p.cue&&V&&+V.medical>0?+V.medical:0}
+// CUE's medical leave plus leave typed in that CUE doesn't show yet (applied for, or expected)
+function medHrs(){return cueMed()+(+C().medx||0)}
 function withMed(a,c,M){if(!c)return NaN;const r=a/c;return M>0&&r>=MLO-1e-9&&r<MHI?Math.max(r,Math.min(HI,(a+M)/c)):r}
 // spare bunks over the rest of term to finish at x overall, once medical leave is counted
 function medBudget(O,x,M){
@@ -281,8 +284,25 @@ function cueLine(p,O){
   const same=(+V.present===O.a||+V.present+(+V.co||0)===O.a)&&+V.held===O.c;
   return `<div class="lbl" style="margin-top:6px">CUE shows <b class="${same?'':'red'}">${esc(Number(V.pct).toFixed(2))}%</b> (${esc(V.present)}/${esc(V.held)})${same?'':'. The board’s subjects don’t add up to CUE’s total: check Update → Counts by subject for a row that shouldn’t count.'}</div>`;
 }
+// the medical-leave rule worked through, for now and for term end
+function medPanel(p,R,M){
+  const pc=v=>isFinite(v)?(v*100).toFixed(2)+'%':'—';
+  const col=(a,c)=>{const r=c?a/c:NaN,inB=r>=MLO-1e-9&&r<MHI,f=withMed(a,c,M),use=inB?Math.max(0,Math.min(M,Math.floor(HI*c-a+1e-9))):0;
+    return{a,c,r,inB,f,use,room:inB?Math.max(0,Math.floor(HI*c-a+1e-9)):0,why:!c?'—':r<MLO-1e-9?'No: below 74.50%, so medical leave doesn’t count':r>=MHI?'No: already 84.50% or more, so it isn’t needed':'Yes'}};
+  const now=col(R.a,R.c),end=col(R.a+R.A,R.c+R.N),cue=cueMed();
+  const row=(l,f)=>`<tr><td>${l}</td><td class="num">${f(now)}</td><td class="num">${f(end)}</td></tr>`;
+  return `<h2>Medical leave</h2><p class="sub">CHRIST’s rule, as CUE states it: medical leave counts only towards the overall aggregate, at the end of the semester, and only if that aggregate (co-curricular included) is from 74.50% to 84.49%. It can lift you to 85% at most. Co-curricular hours always count and are already in "attended". Each subject’s own % is not changed by medical leave.</p>
+  <div class="form"><span class="lbl">On CUE: <b>${cue} h</b></span><label class="lbl">Not on CUE yet (hours)<input type="number" id="medx" min="0" max="500" step="1" value="${esc(p.medx||0)}" style="width:90px"></label><span class="lbl">Counted: <b>${M} h</b></span></div>
+  <table class="stack"><thead><tr><th>Step</th><th>Now</th><th>Term end${R.planned?' (with your plan)':' (attend everything)'}</th></tr></thead><tbody>
+  ${row('Attended, co-curricular included / conducted',o=>`${o.a} / ${o.c}`)}
+  ${row('Overall without medical leave',o=>pc(o.r))}
+  ${row('Between 74.50% and 84.49%?',o=>esc(o.why))}
+  ${row(`Medical leave that counts (of ${M} h)`,o=>o.inB?`${o.use} h`+(M>o.use?` (only ${o.room} h fit under 85%)`:''):'0 h')}
+  ${row('Overall with medical leave',o=>`<b>${pc(o.f)}</b>`)}
+  </tbody></table>`;
+}
 function rOv(){
-  const p=C(),x=X(),skip=new Set(p.skips),ids=counted(),O=stats(ids,skip),M=medHrs();
+  const p=C(),x=X(),skip=new Set(p.skips),ids=counted(),O=stats(ids,skip),R=stats(ids,skip),M=medHrs();
   if(M>0){O.budget=medBudget(O,x,M);O.budget85=medBudget(O,HI,M);O.end=withMed(O.a+O.A,O.c+O.N,M);O.max=withMed(O.a+O.N,O.c+O.N,M)}
   const left=O.budget-O.planned;
   const facts=[[O.safeNow,`classes you can bunk in a row from now and still be at ${p.target}%`],
@@ -302,6 +322,7 @@ function rOv(){
   $('#main').innerHTML=`<section style="margin-top:22px"><div class="hero"><div><div class="lbl">Overall right now</div><div class="big num ${cls(O.now,x)}">${isFinite(O.now)?esc((O.now*100).toFixed(2))+'<small>%</small>':'—'}</div><div class="lbl" style="margin-top:10px">${O.a} attended of ${O.c} conducted · ${esc(p.source||'')}</div>${cueLine(p,O)}</div>
   <div>${facts.map(([v,l],i)=>`<div class="fact"><b class="num ${i<facts.length-1&&(v<=0||v==='—')?'red':i===facts.length-1&&O.end<x?'red':''}">${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div></div>
   ${al.map(a=>`<div class="alert">${a}</div>`).join('')}</section>
+  ${medPanel(p,R,M)}
   <h2>Subjects</h2><p class="sub">Each subject needs the target on its own, as well as overall. "Bunk now" is how many of that subject you can miss in a row from now and stay at the target. "Spare by term end" is how many you can miss in total and still finish at it, if you attend the rest${hiOn()?'; "Spare to 85%" is the same for finishing at 85%':''}.</p>
   <table class="stack"><thead><tr><th>Subject</th><th>Now</th><th>Bunk now</th><th>Spare by term end</th>${hiOn()?'<th>Spare to 85%</th>':''}<th>Need in a row</th><th>Reaches target</th><th>Term end</th></tr></thead><tbody>${rows}</tbody></table>
   <h2>Where will I be on…</h2><p class="sub">Attendance at the end of a chosen day, if you attend every class except those in your plan.</p>
@@ -606,6 +627,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('change',e=>{
   const t=e.target,p=C();
   if(t.id==='prof'){S.active=t.value;calcDay=null;calcSel.clear();LOG={};UNDO=null;IMP=null;save()}
+  else if(t.id==='medx'){p.medx=Math.max(0,Math.min(500,+t.value||0));save()}
   else if(t.id==='target'){const v=+t.value;if(v>0&&v<100){p.target=v;save()}}
   else if(t.id==='cday'){calcDay=t.value;calcSel.clear();rBunk()}
   else if(t.dataset.ck){t.checked?calcSel.add(t.dataset.ck):calcSel.delete(t.dataset.ck);verdict()}

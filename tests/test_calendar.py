@@ -123,3 +123,15 @@ def test_medical_rule_edges(page):
     assert abs(page.evaluate("()=>withMed(75,100,5)") - 0.80) < 1e-9  # inside: added
     assert page.evaluate("()=>withMed(80,100,10)") == 0.85          # capped at 85%
     assert page.evaluate("()=>withMed(85,100,5)") == 0.85           # from 84.5%: not applied
+
+
+def test_medical_panel_shows_the_working(page):
+    tt = [{'d': d, 't': '10:00', 's': 'A'} for d in range(1, 6)]
+    open_board(page, [profile(cue=True, subjects=[subj('A', 99, 131)], tt=tt, end='2026-12-31')])
+    main = page.inner_text('#main')
+    assert 'Medical leave' in main and '99 / 131' in main and '75.57%' in main
+    page.fill('#medx', '4')
+    page.dispatch_event('#medx', 'change')
+    main = page.inner_text('#main')
+    assert '4 h' in main and '78.63%' in main          # (99 + 4) / 131
+    assert page.evaluate("()=>JSON.parse(localStorage.getItem('cue-board')).profiles[0].medx") == 4

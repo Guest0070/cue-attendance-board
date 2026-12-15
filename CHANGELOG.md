@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.2 — medical leave, worked through
+
+- Overview has a Medical leave section that always shows the rule worked through, now and at term end: attended (co-curricular included) / conducted, overall without leave, whether it is in the 74.50–84.49% band, how much leave counts (up to 85%), and overall with leave.
+- Hours not on CUE yet (applied for, or expected) can be typed in and are counted with CUE's.
+
 ## 2.7.1 — one subject per course
 
 - A course CUE marks as both Theory and Practical (6BBA B Predictive Analytics) is one subject, using CUE's course total, in both weekly slots. Boards that had it as two subjects merge them on the next refresh, keeping slots, extras, cancels and planned bunks.
